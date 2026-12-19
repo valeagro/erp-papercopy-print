@@ -691,11 +691,15 @@ function calcularOrcamento(o){
   const extras=(v.extra_costs||[]).reduce((s,x)=>s+(+x.amount||0),0);
   const custoTotal=custoItens+maoObra+extras;
   const margem=+v.margin_percent||0;
-  const precoIdeal=custoTotal*(1+margem/100);
+  // Modo detalhado: preço nasce do custo + margem.
+  // Modo preço fechado: preço nasce da tabela (preço de venda dos itens);
+  // o custo detalhado vira só conferência de lucro — nunca soma os dois.
+  const precoTabela=itens.reduce((s,i)=>s+(+i.qty||0)*(+i.unit_price||+i.unit_cost||0),0);
+  const precoIdeal=v.modo==='fechado'?precoTabela:custoTotal*(1+margem/100);
   const descontoPct=+v.discount_percent||0;
   const precoFinal=v.manual_price!=null&&v.manual_price!==''?+v.manual_price:precoIdeal*(1-descontoPct/100);
   const lucro=precoFinal-custoTotal;
-  return{custoItens,maoObra,extras,custoTotal,precoIdeal,precoFinal,lucro,
+  return{custoItens,maoObra,extras,custoTotal,precoTabela,precoIdeal,precoFinal,lucro,
     margemFinal:custoTotal>0?lucro/custoTotal*100:0};
 }
 function mensagemOrcamento(q){
@@ -812,6 +816,14 @@ function formOrcamento(q){
     <div><label>Nome do cliente</label><input id="orc-cliente-nome" value="${esc(orcDraft.client_name||'')}"></div>
     <div><label>WhatsApp do cliente</label><input id="orc-cliente-fone" placeholder="(00) 00000-0000" value="${esc(orcDraft.client_phone||'')}"></div>
   </div>
+  <h3 class="orc-sub">Como precificar este orçamento?</h3>
+  <div class="acoes" style="margin-bottom:6px">
+    <button type="button" class="pequeno ${v.modo!=='fechado'?'':'cinza'}" data-modo-orc="detalhado">🧮 Detalhado: materiais + mão de obra + margem</button>
+    <button type="button" class="pequeno ${v.modo==='fechado'?'':'cinza'}" data-modo-orc="fechado">🏷️ Preço fechado: valor de tabela do serviço</button>
+  </div>
+  <p class="vazio" id="orc-modo-ajuda" style="text-align:left">${v.modo==='fechado'
+    ?'Preço fechado: o cliente paga o preço de tabela dos itens (ex.: encadernação R$ 12). Os materiais detalhados servem só pra conferir se o lucro fecha — eles NÃO somam por cima do preço.'
+    :'Detalhado: some os materiais (espiral, capa, folhas…), mão de obra e custos extras; o sistema aplica a margem e gera o preço. Não adicione o serviço pronto junto, senão conta duas vezes.'}</p>
   <h3 class="orc-sub">Materiais e serviços</h3>
   <div class="linha">
     <div style="flex:2"><label>Buscar no catálogo (serviço ou material)</label>
@@ -878,6 +890,12 @@ function formOrcamento(q){
     $$('#orc-itens [data-custo]').forEach(inp=>inp.oninput=()=>{orcDraft.items[inp.dataset.custo].unit_cost=parseFloat(inp.value)||0;recalcularOrc();});
     $$('#orc-itens [data-rem]').forEach(b=>b.onclick=()=>{orcDraft.items.splice(b.dataset.rem,1);renderItens();recalcularOrc();});
   };
+  $$('.modal [data-modo-orc]').forEach(b=>b.onclick=()=>{orcDraft.variables.modo=b.dataset.modoOrc;
+    $$('.modal [data-modo-orc]').forEach(x=>x.classList.toggle('cinza',x!==b));
+    $('#orc-modo-ajuda').textContent=b.dataset.modoOrc==='fechado'
+      ?'Preço fechado: o cliente paga o preço de tabela dos itens (ex.: encadernação R$ 12). Os materiais detalhados servem só pra conferir se o lucro fecha — eles NÃO somam por cima do preço.'
+      :'Detalhado: some os materiais (espiral, capa, folhas…), mão de obra e custos extras; o sistema aplica a margem e gera o preço. Não adicione o serviço pronto junto, senão conta duas vezes.';
+    recalcularOrc();});
   $$('#orc-form [data-extra-rapido], .modal [data-extra-rapido]').forEach(b=>b.onclick=()=>{const[nome,valor]=b.dataset.extraRapido.split('|');const q=parseFloat(prompt(nome+' — quantidade:',1));if(!(q>0))return;orcDraft.variables.extra_costs.push({name:q>1?nome+' x'+q:nome,amount:Math.round(q*parseFloat(valor)*100)/100});renderExtras();recalcularOrc();});
   const renderExtras=()=>{
     const ex=orcDraft.variables.extra_costs;
@@ -893,7 +911,8 @@ function formOrcamento(q){
       <p><span>Mão de obra:</span><span>${BRL(c.maoObra)}</span></p>
       <p><span>Custos extras:</span><span>${BRL(c.extras)}</span></p>
       <p><span><b>Custo total:</b></span><span><b>${BRL(c.custoTotal)}</b></span></p>
-      <p><span>Preço ideal (custo + ${orcDraft.variables.margin_percent||0}%):</span><span>${BRL(c.precoIdeal)}</span></p>
+      <p><span>${orcDraft.variables.modo==='fechado'?'Preço de tabela dos itens:':'Preço ideal (custo + '+(orcDraft.variables.margin_percent||0)+'%):'}</span><span>${BRL(c.precoIdeal)}</span></p>
+      ${orcDraft.variables.modo==='fechado'&&c.custoTotal>0?`<p><span>Conferência: custo detalhado ${BRL(c.custoTotal)} → sobra ${BRL(c.precoFinal-c.custoTotal)}</span><span>${c.precoFinal>=c.custoTotal?'✅ lucro':'⚠️ prejuízo'}</span></p>`:''}
       <p><span>Lucro estimado:</span><span style="color:${c.lucro>=0?'var(--ok)':'var(--err)'}"><b>${BRL(c.lucro)}</b> (margem final ${c.margemFinal.toFixed(1).replace('.',',')}% sobre o custo)</span></p>
       <p class="final"><span>PREÇO FINAL:</span><span>${BRL(c.precoFinal)}</span></p>
       ${c.lucro<0?'<p style="color:var(--err)"><b>⚠️ Atenção: preço abaixo do custo!</b></p>':''}`;
@@ -928,7 +947,7 @@ function formOrcamento(q){
       :'<p class="vazio">Nenhum item encontrado — cadastre no Catálogo ou use item avulso abaixo.</p>';
     $$('#orc-cat-resultados [data-cat-add]').forEach(b=>b.onclick=()=>{const i=buscar('items',b.dataset.catAdd);
       orcDraft.items.push({item_id:i.id,name:i.name,kind:i.kind==='produto'?'material':'servico',
-        qty:parseFloat($('#orc-cat-qtd').value)||1,unit_cost:+(i.cost??i.price)||0});
+        qty:parseFloat($('#orc-cat-qtd').value)||1,unit_cost:+(i.cost??i.price)||0,unit_price:+i.price||0});
       $('#orc-cat-qtd').value=1;renderItens();recalcularOrc();});
   };
   $('#orc-cat-busca').oninput=renderBuscaCat;renderBuscaCat();
