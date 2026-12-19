@@ -686,15 +686,31 @@ const codigoOrc=q=>q.code||('ORC-'+String(q.id||'').slice(0,4).toUpperCase());
    lucro estimado = preço final − custo total; margem final = lucro ÷ custo total */
 function calcularOrcamento(o){
   const itens=o.items||[],v=o.variables||{};
-  const custoItens=itens.reduce((s,i)=>s+(+i.qty||0)*(+i.unit_cost||0),0);
   const maoObra=(+v.labor_fixed||0)+(+v.labor_hours||0)*(+v.labor_rate||0);
   const extras=(v.extra_costs||[]).reduce((s,x)=>s+(+x.amount||0),0);
-  const custoTotal=custoItens+maoObra+extras;
   const margem=+v.margin_percent||0;
   // Modo detalhado: preço nasce do custo + margem.
-  // Modo preço fechado: preço nasce da tabela (preço de venda dos itens);
-  // o custo detalhado vira só conferência de lucro — nunca soma os dois.
-  const precoTabela=itens.reduce((s,i)=>s+(+i.qty||0)*(+i.unit_price||+i.unit_cost||0),0);
+  // Modo preço fechado: preço nasce SÓ da tabela do serviço pronto
+  // (ex.: encadernação R$ 12). Os materiais detalhados (espiral, capa,
+  // folhas…) entram apenas como custo de conferência: o preço de venda
+  // deles NÃO soma por cima da tabela, e o custo estimado do serviço
+  // pronto NÃO soma junto com o custo detalhado dos materiais — senão
+  // conta duas vezes dos dois lados. Sem material detalhado, vale o
+  // custo estimado do serviço. Sem nenhum serviço (só produto de
+  // tabela), preço e custo são os dos próprios itens.
+  const servicos=itens.filter(i=>i.kind==='servico');
+  const materiais=itens.filter(i=>i.kind!=='servico');
+  const somaCusto=lista=>lista.reduce((s,i)=>s+(+i.qty||0)*(+i.unit_cost||0),0);
+  const somaPreco=lista=>lista.reduce((s,i)=>s+(+i.qty||0)*(+i.unit_price||+i.unit_cost||0),0);
+  let custoItens,precoTabela;
+  if(v.modo==='fechado'&&servicos.length){
+    precoTabela=somaPreco(servicos);
+    custoItens=materiais.length?somaCusto(materiais):somaCusto(servicos);
+  }else{
+    precoTabela=somaPreco(itens);
+    custoItens=somaCusto(itens);
+  }
+  const custoTotal=custoItens+maoObra+extras;
   const precoIdeal=v.modo==='fechado'?precoTabela:custoTotal*(1+margem/100);
   const descontoPct=+v.discount_percent||0;
   const precoFinal=v.manual_price!=null&&v.manual_price!==''?+v.manual_price:precoIdeal*(1-descontoPct/100);
@@ -702,12 +718,20 @@ function calcularOrcamento(o){
   return{custoItens,maoObra,extras,custoTotal,precoTabela,precoIdeal,precoFinal,lucro,
     margemFinal:custoTotal>0?lucro/custoTotal*100:0};
 }
+/* Itens que o cliente vê: no preço fechado com serviço de tabela, os
+   materiais detalhados são conferência interna de custo e não vão na
+   mensagem/impressão como se fossem itens cobrados à parte. */
+function itensClienteOrcamento(q){
+  const itens=q.items||[],v=q.variables||{};
+  const servicos=itens.filter(i=>i.kind==='servico');
+  return v.modo==='fechado'&&servicos.length?servicos:itens;
+}
 function mensagemOrcamento(q){
   const c=calcularOrcamento(q),loja=normalizarFone(cfgOrc().whats_loja);
   const validade=q.valid_until?new Date(q.valid_until+'T12:00:00').toLocaleDateString('pt-BR'):null;
   const linhas=[`Olá${q.client_name?', '+q.client_name:''}! 💜 Aqui é da *Papercopy Print* (Gráfica Rápida & Papelaria Personalizada).`,
     ``,`Segue o seu orçamento *${codigoOrc(q)}*${q.title?' — '+q.title:''}:`,``];
-  (q.items||[]).forEach(i=>linhas.push(`• ${i.qty}x ${i.name}`));
+  itensClienteOrcamento(q).forEach(i=>linhas.push(`• ${i.qty}x ${i.name}`));
   if(c.maoObra>0)linhas.push(`• Mão de obra incluída`);
   if(q.notes)linhas.push(``,q.notes);
   linhas.push(``,`*Valor total: ${BRL(c.precoFinal)}*`);
@@ -992,8 +1016,8 @@ function imprimirOrcamento(q){
     <h3>Orçamento ${esc(codigoOrc(q))}${q.title?' — '+esc(q.title):''}</h3>
     <p>${dataBR(q.created_at)}${q.client_name?` · Cliente: <b>${esc(q.client_name)}</b>`:''}${validade?` · Válido até <b>${validade}</b>`:''}</p>
     <table><tr><th>Item</th><th>Tipo</th><th>Qtd.</th></tr>
-    ${(q.items||[]).map(i=>`<tr><td>${esc(i.name)}</td><td>${i.kind==='servico'?'Serviço':'Material'}</td><td>${i.qty}</td></tr>`).join('')}
-    ${c.maoObra>0?`<tr><td>Mão de obra</td><td>Serviço</td><td>—</td></tr>`:''}</table>
+    ${itensClienteOrcamento(q).map(i=>`<tr><td>${esc(i.name)}</td><td>${i.kind==='servico'?'Serviço':'Material'}</td><td>${i.qty}</td></tr>`).join('')}
+    ${c.maoObra>0&&q.variables?.modo!=='fechado'?`<tr><td>Mão de obra</td><td>Serviço</td><td>—</td></tr>`:''}</table>
     ${q.notes?`<p style="margin-top:10px">${esc(q.notes)}</p>`:''}
     <p class="orc-total">Valor total: ${BRL(c.precoFinal)}</p>
     <p class="orc-centro">Para confirmar, responda CONFIRMAR no nosso WhatsApp. Obrigado pela preferência! 💜</p>
