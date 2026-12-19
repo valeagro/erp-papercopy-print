@@ -963,7 +963,8 @@ function formOrcamento(q){
   const semAcento=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
   const renderBuscaCat=()=>{
     const q=semAcento($('#orc-cat-busca').value.trim());
-    const achados=dados.items.filter(i=>i.active!==false&&(!q||semAcento(i.name).includes(q)))
+    if(q.length<2){$('#orc-cat-resultados').innerHTML='<p class="vazio">Digite pelo menos 2 letras pra buscar (ex.: es, ca, en…).</p>';return;}
+    const achados=dados.items.filter(i=>i.active!==false&&semAcento(i.name).includes(q))
       .sort((a,b)=>(a.kind===b.kind?a.name.localeCompare(b.name):a.kind==='servico'?-1:1)).slice(0,14);
     $('#orc-cat-resultados').innerHTML=achados.length?achados.map(i=>
       `<button type="button" class="item-busca" data-cat-add="${i.id}" style="display:flex;justify-content:space-between;width:100%;text-align:left;margin-top:6px;padding:10px 12px">
