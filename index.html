@@ -218,17 +218,26 @@ async function sincronizar(manual=false){
   if(modoLocal||!sb||!usuario||sincronizando||!navigator.onLine){if(manual&&!navigator.onLine)alert('Sem conexão agora. Suas alterações estão salvas neste aparelho e serão enviadas quando a internet voltar.');return;}
   sincronizando=true;
   try{
-    while(fila.length){
-      const op=fila[0];let erro=null;
-      if(op.op==='upsert')({error:erro}=await sb.from(op.tabela).upsert(op.registro));
-      else({error:erro}=await sb.from(op.tabela).delete().eq('id',op.id));
-      if(erro)throw erro;
-      fila.shift();salvarLocal();
-    }
-    // baixa a versão da nuvem (fonte da verdade quando não há pendências)
-    for(const t of TABELAS){
-      const{data,error}=await sb.from(t).select('*').order('created_at',{ascending:true});
-      if(error)throw error;dados[t]=data||[];
+    let semeou=false;
+    for(;;){
+      while(fila.length){
+        const op=fila[0];let erro=null;
+        if(op.op==='upsert')({error:erro}=await sb.from(op.tabela).upsert(op.registro));
+        else({error:erro}=await sb.from(op.tabela).delete().eq('id',op.id));
+        if(erro)throw erro;
+        fila.shift();salvarLocal();
+      }
+      // baixa a versão da nuvem (fonte da verdade quando não há pendências)
+      for(const t of TABELAS){
+        const{data,error}=await sb.from(t).select('*').order('created_at',{ascending:true});
+        if(error)throw error;dados[t]=data||[];
+      }
+      // O catálogo pré-cadastrado só é semeado DEPOIS de baixar a nuvem,
+      // e só se ele ainda não existir lá. Semear antes do download (ex.:
+      // primeiro login da equipe num aparelho novo) sobrescreveria os
+      // preços reais já editados pelos valores médios de referência.
+      if(!semeou&&semearCatalogoCompleto()>0){semeou=true;continue;}
+      break;
     }
     salvarLocal();renderTudo();
     if(manual)alert('Banco de dados atualizado com sucesso! ✓');
@@ -239,19 +248,16 @@ window.addEventListener('online',()=>{atualizarStatus();sincronizar();});
 window.addEventListener('offline',atualizarStatus);
 $('#btn-sync').onclick=()=>sincronizar(true);
 
-/* ============ catálogo inicial (editável) ============ */
-function semearCatalogo(){
-  if(dados.items.length)return;
-  [['Xerox / Cópia P&B',1,'servico'],['Impressão Colorida A4',3,'servico'],['Impressão P&B A4',1.5,'servico'],
-   ['Encadernação',8,'servico'],['Plastificação',6,'servico'],['Foto 3x4',12,'servico'],
-   ['Cartão de Visita (cento)',45,'produto'],['Adesivos Personalizados',20,'produto'],['Caderno Personalizado',35,'produto']]
-  .forEach(([name,price,kind])=>gravar('items',{id:uid(),name,price,kind,stock:null,min_stock:null,active:true,created_at:new Date().toISOString()}));
-}
-
 /* ============ catálogo completo pré-cadastrado (preços médios Juazeiro/BA, editáveis) ============ */
 const CATALOGO_COMPLETO=[["Xerox / Cópia P&B (página)", "servico", 0.75, 0.2], ["Cópia colorida (página)", "servico", 2.0, 0.7], ["Impressão P&B A4 (página)", "servico", 1.5, 0.35], ["Impressão colorida A4 (página)", "servico", 3.0, 1.1], ["Impressão A3 P&B", "servico", 3.0, 0.8], ["Impressão A3 colorida", "servico", 6.0, 2.4], ["Digitalização de documento (página)", "servico", 2.0, 0.3], ["Encadernação espiral até 100 folhas", "servico", 12.0, 3.5], ["Encadernação espiral 100 a 300 folhas", "servico", 18.0, 5.5], ["Plastificação A4", "servico", 6.0, 1.8], ["Plastificação RG/CPF/crachá", "servico", 4.0, 1.0], ["Foto 3x4 (jogo com 8)", "servico", 15.0, 3.0], ["Foto 10x15", "servico", 8.0, 2.5], ["Currículo (digitação e impressão)", "servico", 15.0, 2.0], ["2ª via de boleto / conta", "servico", 5.0, 0.5], ["Agendamento / serviço online", "servico", 15.0, 1.0], ["Arte para cartão de visita", "servico", 30.0, 5.0], ["Arte para banner / convite", "servico", 40.0, 5.0], ["Digitação (página)", "servico", 8.0, 1.0], ["Formatação de trabalho ABNT", "servico", 50.0, 5.0], ["Espiral para encadernação 9mm (un)", "produto", 2.0, 0.6], ["Espiral para encadernação 14mm (un)", "produto", 2.5, 0.9], ["Espiral para encadernação 20mm (un)", "produto", 3.5, 1.4], ["Espiral para encadernação 29mm (un)", "produto", 5.0, 2.2], ["Capa PVC transparente A4 (un)", "produto", 1.5, 0.5], ["Contracapa PVC A4 (un)", "produto", 1.2, 0.4], ["Folha sulfite A4 (un)", "produto", 0.3, 0.08], ["Resma papel sulfite A4 500fl", "produto", 38.0, 27.0], ["Folha sulfite colorida A4 (un)", "produto", 0.5, 0.15], ["Cartolina 48x66 (folha)", "produto", 2.5, 1.2], ["Papel cartão A4 (folha)", "produto", 1.5, 0.6], ["Papel fotográfico A4 230g (folha)", "produto", 3.5, 1.5], ["Papel couchê A4 (folha)", "produto", 2.0, 0.8], ["Papel adesivo A4 (folha)", "produto", 5.0, 2.0], ["Papel vergê A4 (folha)", "produto", 1.5, 0.6], ["Papel opaline A4 (folha)", "produto", 2.0, 0.9], ["Papel kraft 66x96 (folha)", "produto", 2.0, 0.9], ["Papel crepom (folha)", "produto", 2.5, 1.2], ["Papel de seda (folha)", "produto", 1.5, 0.7], ["Papel laminado (folha)", "produto", 3.5, 1.8], ["Papel camurça (folha)", "produto", 3.0, 1.5], ["EVA 40x60 (folha)", "produto", 3.5, 1.8], ["EVA com glitter 40x60 (folha)", "produto", 5.0, 2.8], ["TNT (metro)", "produto", 6.0, 3.0], ["Isopor 20mm 50x100 (placa)", "produto", 8.0, 4.5], ["Papel contact transparente (metro)", "produto", 12.0, 6.0], ["Caderno universitário 96 folhas", "produto", 15.0, 8.0], ["Caderno brochura 96 folhas", "produto", 12.0, 6.5], ["Caderno de desenho", "produto", 14.0, 7.5], ["Bloco de notas adesivas (post-it)", "produto", 6.0, 3.0], ["Caneta esferográfica (un)", "produto", 2.5, 1.0], ["Caneta gel (un)", "produto", 5.0, 2.5], ["Lápis grafite (un)", "produto", 2.0, 0.8], ["Lápis de cor 12 cores (caixa)", "produto", 12.0, 6.0], ["Borracha (un)", "produto", 2.0, 0.8], ["Apontador (un)", "produto", 2.5, 1.0], ["Régua 30cm", "produto", 4.0, 1.8], ["Tesoura escolar", "produto", 8.0, 4.0], ["Cola branca 90g", "produto", 6.0, 3.0], ["Cola bastão 21g", "produto", 7.0, 3.5], ["Cola quente bastão (un)", "produto", 2.0, 0.8], ["Fita adesiva durex (rolo)", "produto", 5.0, 2.5], ["Fita crepe (rolo)", "produto", 7.0, 3.5], ["Grampeador pequeno", "produto", 15.0, 8.0], ["Grampo 26/6 (caixa)", "produto", 6.0, 3.0], ["Clipe nº2 (caixa)", "produto", 5.0, 2.5], ["Pasta aba elástico plástica", "produto", 6.0, 3.0], ["Pasta AZ lombo largo", "produto", 18.0, 10.0], ["Pasta catálogo 50 plásticos", "produto", 25.0, 14.0], ["Envelope ofício (un)", "produto", 1.0, 0.4], ["Envelope A4 kraft (un)", "produto", 2.0, 0.9], ["Etiqueta adesiva A4 (folha)", "produto", 3.0, 1.2], ["Marcador permanente (un)", "produto", 6.0, 3.0], ["Marca-texto (un)", "produto", 5.0, 2.5], ["Corretivo líquido", "produto", 6.0, 3.0], ["Giz de cera 12 cores", "produto", 8.0, 4.0], ["Tinta guache 6 cores", "produto", 12.0, 6.5], ["Pincel escolar (un)", "produto", 4.0, 1.8], ["Massinha de modelar 12 cores", "produto", 10.0, 5.5], ["Palito de picolé (pacote 100)", "produto", 8.0, 4.0], ["Barbante (rolo)", "produto", 8.0, 4.5], ["Fita de cetim (metro)", "produto", 2.0, 0.8], ["Cartão de visita (cento)", "produto", 45.0, 18.0], ["Adesivos personalizados (folha A4)", "produto", 20.0, 7.0], ["Caderno personalizado", "produto", 35.0, 16.0], ["Caneca personalizada", "produto", 35.0, 16.0], ["Camiseta personalizada", "produto", 45.0, 22.0], ["Chaveiro personalizado", "produto", 12.0, 5.0], ["Topo de bolo personalizado", "produto", 25.0, 9.0], ["Caixinha personalizada (un)", "produto", 6.0, 2.5], ["Convite personalizado (un)", "produto", 5.0, 1.8], ["Lembrancinha personalizada (un)", "produto", 8.0, 3.5]];
-function idDeterministico(nome){let h1=0xdeadbeef,h2=0x41c6ce57;for(let i=0;i<nome.length;i++){const c=nome.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677);}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);const hex=(h2>>>0).toString(16).padStart(8,'0')+(h1>>>0).toString(16).padStart(8,'0');return hex.slice(0,8)+'-'+hex.slice(8,12)+'-4'+hex.slice(13,16)+'-a'+hex.slice(17,20)+'-'+(hex+hex).slice(20,32);}
+function idDeterministico(nome){let h='';let a=0xdeadbeef,b=0x41c6ce57;for(let rodada=0;rodada<4;rodada++){for(let i=0;i<nome.length;i++){const c=nome.charCodeAt(i)+rodada*131;a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677);}h+=(a>>>0).toString(16).padStart(8,'0');}h=h.slice(0,32);return h.slice(0,8)+'-'+h.slice(8,12)+'-4'+h.slice(13,16)+'-a'+h.slice(17,20)+'-'+h.slice(20,32);}
 function semearCatalogoCompleto(){
+  // Semeia uma única vez: se qualquer item do catálogo pré-cadastrado já
+  // existe (ids determinísticos), não mexe em nada — assim preços editados
+  // pela loja nunca voltam ao valor médio e item excluído não ressuscita
+  // a cada login/aparelho novo.
+  const idsSemeados=new Set(CATALOGO_COMPLETO.map(([name])=>idDeterministico(name)));
+  if(dados.items.some(i=>idsSemeados.has(i.id)))return 0;
   const existentes=new Set(dados.items.map(i=>i.name.toLowerCase()));
   let novos=0;
   CATALOGO_COMPLETO.forEach(([name,kind,price,cost])=>{
@@ -260,6 +266,16 @@ function semearCatalogoCompleto(){
   });
   return novos;
 }
+
+/* reparo: ids inválidos gerados por versão anterior são corrigidos no aparelho */
+(function repararIds(){
+  const valido=id=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id||'');
+  const mapa={};
+  Object.values(dados).forEach(lista=>{if(Array.isArray(lista))lista.forEach(r=>{if(r&&r.id&&!valido(r.id)){const novo=idDeterministico(r.name||r.id);mapa[r.id]=novo;r.id=novo;}});});
+  fila.forEach(op=>{if(op.id&&mapa[op.id])op.id=mapa[op.id];if(op.registro&&op.registro.id&&mapa[op.registro.id])op.registro.id=mapa[op.registro.id];});
+  if(Object.keys(mapa).length)salvarLocal();
+})();
+
 /* ============ modal genérico ============ */
 function abrirModal(html){$('#modal-raiz').innerHTML=`<div class="modal-fundo" onclick="if(event.target===this)fecharModal()"><div class="modal">${html}</div></div>`;}
 function fecharModal(){$('#modal-raiz').innerHTML='';}
@@ -1142,7 +1158,10 @@ $$('#abas button').forEach(b=>b.onclick=()=>{
 function mostrarApp(){
   $('#tela-config').classList.add('oculto');$('#tela-login').classList.add('oculto');$('#app').classList.remove('oculto');
   $('#usuario-atual').textContent=modoLocal?'Modo local — só neste aparelho':(usuario?usuario.email:'');
-  semearCatalogo();semearCatalogoCompleto();renderTudo();sincronizar();
+  // Na nuvem, quem semeia é o sincronizar(), depois de baixar os dados.
+  // Semear aqui, antes do download, sobrescreveria preços já editados.
+  if(modoLocal)semearCatalogoCompleto();
+  renderTudo();sincronizar();
 }
 
 /* ============ configuração + login ============ */
