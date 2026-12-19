@@ -248,6 +248,18 @@ function semearCatalogo(){
   .forEach(([name,price,kind])=>gravar('items',{id:uid(),name,price,kind,stock:null,min_stock:null,active:true,created_at:new Date().toISOString()}));
 }
 
+/* ============ catálogo completo pré-cadastrado (preços médios Juazeiro/BA, editáveis) ============ */
+const CATALOGO_COMPLETO=[["Xerox / Cópia P&B (página)", "servico", 0.75, 0.2], ["Cópia colorida (página)", "servico", 2.0, 0.7], ["Impressão P&B A4 (página)", "servico", 1.5, 0.35], ["Impressão colorida A4 (página)", "servico", 3.0, 1.1], ["Impressão A3 P&B", "servico", 3.0, 0.8], ["Impressão A3 colorida", "servico", 6.0, 2.4], ["Digitalização de documento (página)", "servico", 2.0, 0.3], ["Encadernação espiral até 100 folhas", "servico", 12.0, 3.5], ["Encadernação espiral 100 a 300 folhas", "servico", 18.0, 5.5], ["Plastificação A4", "servico", 6.0, 1.8], ["Plastificação RG/CPF/crachá", "servico", 4.0, 1.0], ["Foto 3x4 (jogo com 8)", "servico", 15.0, 3.0], ["Foto 10x15", "servico", 8.0, 2.5], ["Currículo (digitação e impressão)", "servico", 15.0, 2.0], ["2ª via de boleto / conta", "servico", 5.0, 0.5], ["Agendamento / serviço online", "servico", 15.0, 1.0], ["Arte para cartão de visita", "servico", 30.0, 5.0], ["Arte para banner / convite", "servico", 40.0, 5.0], ["Digitação (página)", "servico", 8.0, 1.0], ["Formatação de trabalho ABNT", "servico", 50.0, 5.0], ["Espiral para encadernação 9mm (un)", "produto", 2.0, 0.6], ["Espiral para encadernação 14mm (un)", "produto", 2.5, 0.9], ["Espiral para encadernação 20mm (un)", "produto", 3.5, 1.4], ["Espiral para encadernação 29mm (un)", "produto", 5.0, 2.2], ["Capa PVC transparente A4 (un)", "produto", 1.5, 0.5], ["Contracapa PVC A4 (un)", "produto", 1.2, 0.4], ["Folha sulfite A4 (un)", "produto", 0.3, 0.08], ["Resma papel sulfite A4 500fl", "produto", 38.0, 27.0], ["Folha sulfite colorida A4 (un)", "produto", 0.5, 0.15], ["Cartolina 48x66 (folha)", "produto", 2.5, 1.2], ["Papel cartão A4 (folha)", "produto", 1.5, 0.6], ["Papel fotográfico A4 230g (folha)", "produto", 3.5, 1.5], ["Papel couchê A4 (folha)", "produto", 2.0, 0.8], ["Papel adesivo A4 (folha)", "produto", 5.0, 2.0], ["Papel vergê A4 (folha)", "produto", 1.5, 0.6], ["Papel opaline A4 (folha)", "produto", 2.0, 0.9], ["Papel kraft 66x96 (folha)", "produto", 2.0, 0.9], ["Papel crepom (folha)", "produto", 2.5, 1.2], ["Papel de seda (folha)", "produto", 1.5, 0.7], ["Papel laminado (folha)", "produto", 3.5, 1.8], ["Papel camurça (folha)", "produto", 3.0, 1.5], ["EVA 40x60 (folha)", "produto", 3.5, 1.8], ["EVA com glitter 40x60 (folha)", "produto", 5.0, 2.8], ["TNT (metro)", "produto", 6.0, 3.0], ["Isopor 20mm 50x100 (placa)", "produto", 8.0, 4.5], ["Papel contact transparente (metro)", "produto", 12.0, 6.0], ["Caderno universitário 96 folhas", "produto", 15.0, 8.0], ["Caderno brochura 96 folhas", "produto", 12.0, 6.5], ["Caderno de desenho", "produto", 14.0, 7.5], ["Bloco de notas adesivas (post-it)", "produto", 6.0, 3.0], ["Caneta esferográfica (un)", "produto", 2.5, 1.0], ["Caneta gel (un)", "produto", 5.0, 2.5], ["Lápis grafite (un)", "produto", 2.0, 0.8], ["Lápis de cor 12 cores (caixa)", "produto", 12.0, 6.0], ["Borracha (un)", "produto", 2.0, 0.8], ["Apontador (un)", "produto", 2.5, 1.0], ["Régua 30cm", "produto", 4.0, 1.8], ["Tesoura escolar", "produto", 8.0, 4.0], ["Cola branca 90g", "produto", 6.0, 3.0], ["Cola bastão 21g", "produto", 7.0, 3.5], ["Cola quente bastão (un)", "produto", 2.0, 0.8], ["Fita adesiva durex (rolo)", "produto", 5.0, 2.5], ["Fita crepe (rolo)", "produto", 7.0, 3.5], ["Grampeador pequeno", "produto", 15.0, 8.0], ["Grampo 26/6 (caixa)", "produto", 6.0, 3.0], ["Clipe nº2 (caixa)", "produto", 5.0, 2.5], ["Pasta aba elástico plástica", "produto", 6.0, 3.0], ["Pasta AZ lombo largo", "produto", 18.0, 10.0], ["Pasta catálogo 50 plásticos", "produto", 25.0, 14.0], ["Envelope ofício (un)", "produto", 1.0, 0.4], ["Envelope A4 kraft (un)", "produto", 2.0, 0.9], ["Etiqueta adesiva A4 (folha)", "produto", 3.0, 1.2], ["Marcador permanente (un)", "produto", 6.0, 3.0], ["Marca-texto (un)", "produto", 5.0, 2.5], ["Corretivo líquido", "produto", 6.0, 3.0], ["Giz de cera 12 cores", "produto", 8.0, 4.0], ["Tinta guache 6 cores", "produto", 12.0, 6.5], ["Pincel escolar (un)", "produto", 4.0, 1.8], ["Massinha de modelar 12 cores", "produto", 10.0, 5.5], ["Palito de picolé (pacote 100)", "produto", 8.0, 4.0], ["Barbante (rolo)", "produto", 8.0, 4.5], ["Fita de cetim (metro)", "produto", 2.0, 0.8], ["Cartão de visita (cento)", "produto", 45.0, 18.0], ["Adesivos personalizados (folha A4)", "produto", 20.0, 7.0], ["Caderno personalizado", "produto", 35.0, 16.0], ["Caneca personalizada", "produto", 35.0, 16.0], ["Camiseta personalizada", "produto", 45.0, 22.0], ["Chaveiro personalizado", "produto", 12.0, 5.0], ["Topo de bolo personalizado", "produto", 25.0, 9.0], ["Caixinha personalizada (un)", "produto", 6.0, 2.5], ["Convite personalizado (un)", "produto", 5.0, 1.8], ["Lembrancinha personalizada (un)", "produto", 8.0, 3.5]];
+function idDeterministico(nome){let h1=0xdeadbeef,h2=0x41c6ce57;for(let i=0;i<nome.length;i++){const c=nome.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677);}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);const hex=(h2>>>0).toString(16).padStart(8,'0')+(h1>>>0).toString(16).padStart(8,'0');return hex.slice(0,8)+'-'+hex.slice(8,12)+'-4'+hex.slice(13,16)+'-a'+hex.slice(17,20)+'-'+(hex+hex).slice(20,32);}
+function semearCatalogoCompleto(){
+  const existentes=new Set(dados.items.map(i=>i.name.toLowerCase()));
+  let novos=0;
+  CATALOGO_COMPLETO.forEach(([name,kind,price,cost])=>{
+    if(existentes.has(name.toLowerCase()))return;
+    gravar('items',{id:idDeterministico(name),name,kind,price,cost,stock:null,min_stock:null,active:true,created_at:new Date().toISOString()});novos++;
+  });
+  return novos;
+}
 /* ============ modal genérico ============ */
 function abrirModal(html){$('#modal-raiz').innerHTML=`<div class="modal-fundo" onclick="if(event.target===this)fecharModal()"><div class="modal">${html}</div></div>`;}
 function fecharModal(){$('#modal-raiz').innerHTML='';}
@@ -436,8 +448,8 @@ function renderCatalogo(){
   <div id="cat-lista"></div></div>`;
   const listar=()=>{const q=($('#cat-busca').value||'').toLowerCase();
     const itens=dados.items.filter(i=>i.name.toLowerCase().includes(q)&&(catFiltro==='todos'||(i.kind||'servico')===catFiltro));
-    $('#cat-lista').innerHTML=itens.length?`<table><tr><th>Nome</th><th>Tipo</th><th>Preço</th><th>Estoque</th><th></th></tr>
-    ${itens.map(i=>`<tr><td><b>${esc(i.name)}</b>${i.active===false?' <span class="badge alerta">inativo</span>':''}</td><td>${i.kind==='produto'?'Produto':'Serviço'}</td><td>${BRL(i.price)}</td>
+    $('#cat-lista').innerHTML=itens.length?`<table><tr><th>Nome</th><th>Categoria</th><th>Venda</th><th>Custo</th><th>Estoque</th><th></th></tr>
+    ${itens.map(i=>`<tr><td><b>${esc(i.name)}</b>${i.active===false?' <span class="badge alerta">inativo</span>':''}</td><td>${i.kind==='produto'?'📦 Produto':'🛠️ Serviço'}</td><td>${BRL(i.price)}</td><td>${i.cost!=null?BRL(i.cost):'—'}</td>
       <td>${i.stock==null?'—':i.stock+(i.min_stock!=null&&i.stock<=i.min_stock?' <span class="badge alerta">baixo</span>':'')}</td>
       <td><div class="acoes"><button class="pequeno cinza" data-ed="${i.id}">✏️ Editar</button><button class="pequeno vermelho" data-del="${i.id}">🗑 Excluir</button></div></td></tr>`).join('')}</table>`
     :'<p class="vazio">Nenhum item.</p>';
@@ -453,14 +465,15 @@ function formItem(i,kindPadrao){
   abrirModal(`<h2>${i?'Editar':(kindPadrao==='produto'?'Novo produto':'Novo serviço')}</h2><form id="f-item">
     <label>Nome</label><input name="name" required value="${esc(i?.name||'')}">
     <div class="linha"><div><label>Categoria</label><select name="kind"><option value="servico" ${(i?.kind||kindPadrao)!=='produto'?'selected':''}>🛠️ Serviço</option><option value="produto" ${(i?.kind||kindPadrao)==='produto'?'selected':''}>📦 Produto</option></select></div>
-    <div><label>Preço (R$)</label><input name="price" type="number" step="0.01" min="0" required value="${i?.price??''}"></div></div>
+    <div><label>Preço de venda (R$)</label><input name="price" type="number" step="0.01" min="0" required value="${i?.price??''}"></div>
+    <div><label>Custo do material (R$)</label><input name="cost" type="number" step="0.01" min="0" value="${i?.cost??''}" placeholder="usado no orçamento"></div></div>
     <div class="linha"><div><label>Estoque atual (vazio = sem controle)</label><input name="stock" type="number" value="${i?.stock??''}"></div>
     <div><label>Estoque mínimo (alerta)</label><input name="min_stock" type="number" value="${i?.min_stock??''}"></div></div>
     <label><input type="checkbox" name="active" style="width:auto" ${!i||i.active!==false?'checked':''}> Ativo no PDV</label>
     <div class="acoes" style="margin-top:16px"><button class="verde" type="submit">Salvar</button><button type="button" class="cinza" onclick="fecharModal()">Cancelar</button></div></form>`);
   $('#f-item').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);
     gravar('items',{id:i?.id||uid(),created_at:i?.created_at||new Date().toISOString(),name:f.get('name').trim(),kind:f.get('kind'),
-      price:parseFloat(f.get('price'))||0,stock:f.get('stock')===''?null:parseInt(f.get('stock')),
+      price:parseFloat(f.get('price'))||0,cost:f.get('cost')===''?null:parseFloat(f.get('cost')),stock:f.get('stock')===''?null:parseInt(f.get('stock')),
       min_stock:f.get('min_stock')===''?null:parseInt(f.get('min_stock')),active:!!f.get('active')});
     fecharModal();renderTudo();};
 }
@@ -786,7 +799,7 @@ function formOrcamento(q){
   <h3 class="orc-sub">Materiais e serviços</h3>
   <div class="linha">
     <div style="flex:2"><label>Do catálogo</label><select id="orc-cat"><option value="">— escolher item do catálogo —</option>
-      ${dados.items.filter(i=>i.active!==false).map(i=>`<option value="${i.id}">${esc(i.name)} (${i.kind==='produto'?'material/produto':'serviço'}) — ${BRL(i.price)}</option>`).join('')}</select></div>
+      ${[['servico','🛠️ Serviços'],['produto','📦 Produtos / materiais']].map(([k,t])=>`<optgroup label="${t}">${dados.items.filter(i=>i.active!==false&&(i.kind||'servico')===k).map(i=>`<option value="${i.id}">${esc(i.name)} — custo ${BRL(i.cost??i.price)}</option>`).join('')}</optgroup>`).join('')}</select></div>
     <div><label>Qtd.</label><input id="orc-cat-qtd" type="number" step="0.01" min="0" value="1"></div>
     <div style="display:flex;align-items:flex-end"><button type="button" id="orc-cat-add" style="width:100%">Adicionar</button></div>
   </div>
@@ -804,7 +817,14 @@ function formOrcamento(q){
     <div><label>Horas</label><input id="orc-mo-horas" type="number" step="0.25" min="0" value="${v.labor_hours||0}"></div>
     <div><label>Valor/hora (R$)</label><input id="orc-mo-hora" type="number" step="0.01" min="0" value="${v.labor_rate||0}"></div>
   </div>
-  <h3 class="orc-sub">Custos extras (transporte, taxas…)</h3>
+  <h3 class="orc-sub">Custos extras (tinta, energia, desgaste, transporte…)</h3>
+  <div class="acoes" style="margin-bottom:10px">
+    <button type="button" class="pequeno cinza" data-extra-rapido="Tinta P&B (página)|0.15">＋ Tinta P&B R$ 0,15/pág</button>
+    <button type="button" class="pequeno cinza" data-extra-rapido="Tinta colorida (página)|0.60">＋ Tinta colorida R$ 0,60/pág</button>
+    <button type="button" class="pequeno cinza" data-extra-rapido="Energia elétrica (serviço)|0.50">＋ Energia R$ 0,50</button>
+    <button type="button" class="pequeno cinza" data-extra-rapido="Desgaste da impressora (página)|0.30">＋ Desgaste R$ 0,30/pág</button>
+    <button type="button" class="pequeno cinza" data-extra-rapido="Entrega / transporte|10">＋ Entrega R$ 10</button>
+  </div>
   <div id="orc-extras"></div>
   <div class="linha">
     <div style="flex:2"><label>Descrição do custo extra</label><input id="orc-extra-nome" placeholder="Ex.: Entrega / transporte"></div>
@@ -842,6 +862,7 @@ function formOrcamento(q){
     $$('#orc-itens [data-custo]').forEach(inp=>inp.oninput=()=>{orcDraft.items[inp.dataset.custo].unit_cost=parseFloat(inp.value)||0;recalcularOrc();});
     $$('#orc-itens [data-rem]').forEach(b=>b.onclick=()=>{orcDraft.items.splice(b.dataset.rem,1);renderItens();recalcularOrc();});
   };
+  $$('#orc-form [data-extra-rapido], .modal [data-extra-rapido]').forEach(b=>b.onclick=()=>{const[nome,valor]=b.dataset.extraRapido.split('|');const q=parseFloat(prompt(nome+' — quantidade:',1));if(!(q>0))return;orcDraft.variables.extra_costs.push({name:q>1?nome+' x'+q:nome,amount:Math.round(q*parseFloat(valor)*100)/100});renderExtras();recalcularOrc();});
   const renderExtras=()=>{
     const ex=orcDraft.variables.extra_costs;
     $('#orc-extras').innerHTML=ex.length?`<table>${ex.map((x,idx)=>`<tr><td>${esc(x.name)}</td><td><b>${BRL(x.amount)}</b></td>
@@ -883,7 +904,7 @@ function formOrcamento(q){
   $('#orc-cat-add').onclick=()=>{const i=buscar('items',$('#orc-cat').value);
     if(!i)return alert('Escolha um item do catálogo.');
     orcDraft.items.push({item_id:i.id,name:i.name,kind:i.kind==='produto'?'material':'servico',
-      qty:parseFloat($('#orc-cat-qtd').value)||1,unit_cost:+i.price||0});
+      qty:parseFloat($('#orc-cat-qtd').value)||1,unit_cost:+(i.cost??i.price)||0});
     renderItens();recalcularOrc();};
   $('#orc-av-add').onclick=()=>{const n=$('#orc-av-nome').value.trim();
     if(!n)return alert('Informe o nome do item avulso.');
@@ -1121,7 +1142,7 @@ $$('#abas button').forEach(b=>b.onclick=()=>{
 function mostrarApp(){
   $('#tela-config').classList.add('oculto');$('#tela-login').classList.add('oculto');$('#app').classList.remove('oculto');
   $('#usuario-atual').textContent=modoLocal?'Modo local — só neste aparelho':(usuario?usuario.email:'');
-  semearCatalogo();renderTudo();sincronizar();
+  semearCatalogo();semearCatalogoCompleto();renderTudo();sincronizar();
 }
 
 /* ============ configuração + login ============ */
