@@ -814,10 +814,10 @@ function formOrcamento(q){
   </div>
   <h3 class="orc-sub">Materiais e serviços</h3>
   <div class="linha">
-    <div style="flex:2"><label>Do catálogo</label><select id="orc-cat"><option value="">— escolher item do catálogo —</option>
-      ${[['servico','🛠️ Serviços'],['produto','📦 Produtos / materiais']].map(([k,t])=>`<optgroup label="${t}">${dados.items.filter(i=>i.active!==false&&(i.kind||'servico')===k).map(i=>`<option value="${i.id}">${esc(i.name)} — custo ${BRL(i.cost??i.price)}</option>`).join('')}</optgroup>`).join('')}</select></div>
+    <div style="flex:2"><label>Buscar no catálogo (serviço ou material)</label>
+      <input id="orc-cat-busca" class="busca" placeholder="🔍 Digite: espiral, cartolina, encadernação…" autocomplete="off">
+      <div id="orc-cat-resultados"></div></div>
     <div><label>Qtd.</label><input id="orc-cat-qtd" type="number" step="0.01" min="0" value="1"></div>
-    <div style="display:flex;align-items:flex-end"><button type="button" id="orc-cat-add" style="width:100%">Adicionar</button></div>
   </div>
   <div class="linha">
     <div style="flex:2"><label>Item avulso (nome)</label><input id="orc-av-nome" placeholder="Ex.: Papel fotográfico A4"></div>
@@ -917,11 +917,21 @@ function formOrcamento(q){
   window.sincronizarDraftOrc=sincronizarDraftOrc;
   $('#orc-cliente').onchange=e=>{const c=buscar('clients',e.target.value);
     if(c){$('#orc-cliente-nome').value=c.name;$('#orc-cliente-fone').value=c.phone||'';}};
-  $('#orc-cat-add').onclick=()=>{const i=buscar('items',$('#orc-cat').value);
-    if(!i)return alert('Escolha um item do catálogo.');
-    orcDraft.items.push({item_id:i.id,name:i.name,kind:i.kind==='produto'?'material':'servico',
-      qty:parseFloat($('#orc-cat-qtd').value)||1,unit_cost:+(i.cost??i.price)||0});
-    renderItens();recalcularOrc();};
+  const semAcento=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const renderBuscaCat=()=>{
+    const q=semAcento($('#orc-cat-busca').value.trim());
+    const achados=dados.items.filter(i=>i.active!==false&&(!q||semAcento(i.name).includes(q)))
+      .sort((a,b)=>(a.kind===b.kind?a.name.localeCompare(b.name):a.kind==='servico'?-1:1)).slice(0,14);
+    $('#orc-cat-resultados').innerHTML=achados.length?achados.map(i=>
+      `<button type="button" class="item-busca" data-cat-add="${i.id}" style="display:flex;justify-content:space-between;width:100%;text-align:left;margin-top:6px;padding:10px 12px">
+       <span>${i.kind==='produto'?'📦':'🛠️'} <b>${esc(i.name)}</b></span><span>custo ${BRL(i.cost??i.price)} ＋</span></button>`).join('')
+      :'<p class="vazio">Nenhum item encontrado — cadastre no Catálogo ou use item avulso abaixo.</p>';
+    $$('#orc-cat-resultados [data-cat-add]').forEach(b=>b.onclick=()=>{const i=buscar('items',b.dataset.catAdd);
+      orcDraft.items.push({item_id:i.id,name:i.name,kind:i.kind==='produto'?'material':'servico',
+        qty:parseFloat($('#orc-cat-qtd').value)||1,unit_cost:+(i.cost??i.price)||0});
+      $('#orc-cat-qtd').value=1;renderItens();recalcularOrc();});
+  };
+  $('#orc-cat-busca').oninput=renderBuscaCat;renderBuscaCat();
   $('#orc-av-add').onclick=()=>{const n=$('#orc-av-nome').value.trim();
     if(!n)return alert('Informe o nome do item avulso.');
     orcDraft.items.push({item_id:null,name:n,kind:$('#orc-av-tipo').value,
