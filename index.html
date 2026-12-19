@@ -148,7 +148,7 @@ table{width:100%;border-collapse:collapse;font-size:.92rem}th,td{padding:8px 6px
   <div class="espaco"></div>
   <span id="status-sync">● Verificando…</span>
   <button id="btn-sync">⟳ Atualizar no banco de dados</button>
-  <button id="btn-sair">Sair</button>
+  <button id="btn-senha">🔑 Senha</button><button id="btn-sair">Sair</button>
 </header>
 <nav id="abas">
   <button data-aba="dashboard" class="ativo">📊 Início</button>
@@ -1123,7 +1123,7 @@ async function iniciar(){
   sb=iniciarSupabase();
   if(!sb){$('#tela-config').classList.remove('oculto');return;}
   const{data}=await sb.auth.getSession();
-  if(/type=(invite|recovery)/.test(location.hash)&&data.session){
+  if(/type=(invite|recovery)/.test(window.__hashInicial||'')&&data.session){
     usuario=data.session.user;
     $('#tela-login').classList.remove('oculto');
     $('#login-email').closest('label')?.remove();$('#login-email').remove();
@@ -1149,6 +1149,7 @@ $('#form-login').onsubmit=async e=>{e.preventDefault();
   btn.disabled=false;btn.textContent='Entrar';
   if(error){$('#login-aviso').innerHTML=`<div class="aviso erro">Não foi possível entrar: ${esc(error.message)}. Confira e-mail e senha (o usuário é criado no painel do Supabase).</div>`;return;}
   usuario=data.user;mostrarApp();};
+$('#btn-senha').onclick=async()=>{if(!sb){alert('Modo local: sem senha.');return;}const nova=prompt('Nova senha de acesso (mínimo 6 caracteres):');if(!nova)return;if(nova.length<6){alert('Senha muito curta.');return;}const{error}=await sb.auth.updateUser({password:nova});alert(error?('Erro: '+error.message):'Senha definida! Use ela no próximo login.');};
 $('#btn-sair').onclick=async()=>{
   if(fila.length&&!confirmar(`Há ${fila.length} alteração(ões) ainda não enviada(s) para a nuvem. Elas ficam salvas neste aparelho. Sair mesmo assim?`))return;
   if(sb&&!modoLocal)await sb.auth.signOut();
