@@ -280,7 +280,7 @@ function renderPDV(){
   <div>
     <div class="card"><h2>Toque para adicionar</h2>
       <input class="busca" id="pdv-busca" placeholder="🔍 Buscar serviço/produto…">
-      <div class="catalogo-pdv" id="pdv-catalogo">${itens.map(i=>`<button class="item-pdv" data-add="${i.id}"><b>${esc(i.name)}</b><span>${BRL(i.price)}</span>${i.stock!=null?`<br><small>estoque: ${i.stock}</small>`:''}</button>`).join('')||'<p class="vazio">Catálogo vazio — cadastre na aba Catálogo.</p>'}</div>
+      <div id="pdv-catalogo">${[['servico','🛠️ Serviços'],['produto','📦 Produtos']].map(([k,titulo])=>{const lista=itens.filter(i=>(i.kind||'servico')===k);return `<div class="pdv-secao"><h3 style="margin:14px 0 8px;color:var(--roxo)">${titulo} <small style="color:#888">(${lista.length})</small></h3><div class="catalogo-pdv">${lista.map(i=>`<button class="item-pdv" data-add="${i.id}"><b>${esc(i.name)}</b><span>${BRL(i.price)}</span>${i.stock!=null?`<br><small>estoque: ${i.stock}</small>`:''}</button>`).join('')||'<p class="vazio">Nenhum item nesta categoria — cadastre na aba Catálogo.</p>'}</div></div>`}).join('')}</div>
     </div>
     <div class="card"><h2>Item avulso</h2>
       <label>Nome</label><input id="av-nome" placeholder="Ex.: Impressão especial">
@@ -302,7 +302,7 @@ function renderPDV(){
     <button class="verde" id="pdv-finalizar" style="width:100%;margin-top:14px;padding:15px;font-size:1.05rem">✔ Finalizar venda</button>
   </div></div>`;
   $$('#pdv-catalogo [data-add]').forEach(b=>b.onclick=()=>{const i=buscar('items',b.dataset.add);addCarrinho({item_id:i.id,name:i.name,price:+i.price,qty:1});});
-  $('#pdv-busca').oninput=e=>{const q=e.target.value.toLowerCase();$$('#pdv-catalogo .item-pdv').forEach(el=>el.style.display=el.textContent.toLowerCase().includes(q)?'':'none');};
+  $('#pdv-busca').oninput=e=>{const q=e.target.value.toLowerCase();$$('#pdv-catalogo .item-pdv').forEach(el=>el.style.display=el.textContent.toLowerCase().includes(q)?'':'none');$$('#pdv-catalogo .pdv-secao').forEach(sec=>{sec.style.display=[...sec.querySelectorAll('.item-pdv')].some(el=>el.style.display!=='none')?'':'none';});};
   $('#av-add').onclick=()=>{const n=$('#av-nome').value.trim(),p=parseFloat($('#av-preco').value),q=parseInt($('#av-qtd').value);
     if(!n||!(p>0)||!(q>0))return alert('Preencha nome, preço válido e quantidade.');
     addCarrinho({item_id:null,name:n,price:p,qty:q});$('#av-nome').value='';$('#av-preco').value='';$('#av-qtd').value=1;};
@@ -422,11 +422,20 @@ function mostrarRecibo(v){
 
 /* ============ catálogo CRUD ============ */
 function renderCatalogo(){
-  $('#aba-catalogo').innerHTML=`<div class="card"><h2>Catálogo de serviços e produtos</h2>
-  <div class="linha"><input class="busca" id="cat-busca" placeholder="🔍 Buscar…"><button class="rosa" id="cat-novo" style="flex:0 0 auto">＋ Novo item</button></div>
+  let catFiltro='todos';
+  $('#aba-catalogo').innerHTML=`<div class="card"><h2>Catálogo</h2>
+  <div class="acoes" style="margin-bottom:12px">
+    <button class="pequeno" data-cat="todos">Todos (${dados.items.length})</button>
+    <button class="pequeno cinza" data-cat="servico">🛠️ Serviços (${dados.items.filter(i=>(i.kind||'servico')==='servico').length})</button>
+    <button class="pequeno cinza" data-cat="produto">📦 Produtos (${dados.items.filter(i=>i.kind==='produto').length})</button>
+    <span style="flex:1"></span>
+    <button class="pequeno rosa" id="cat-novo-servico">＋ Novo serviço</button>
+    <button class="pequeno rosa" id="cat-novo-produto">＋ Novo produto</button>
+  </div>
+  <input class="busca" id="cat-busca" placeholder="🔍 Buscar…">
   <div id="cat-lista"></div></div>`;
   const listar=()=>{const q=($('#cat-busca').value||'').toLowerCase();
-    const itens=dados.items.filter(i=>i.name.toLowerCase().includes(q));
+    const itens=dados.items.filter(i=>i.name.toLowerCase().includes(q)&&(catFiltro==='todos'||(i.kind||'servico')===catFiltro));
     $('#cat-lista').innerHTML=itens.length?`<table><tr><th>Nome</th><th>Tipo</th><th>Preço</th><th>Estoque</th><th></th></tr>
     ${itens.map(i=>`<tr><td><b>${esc(i.name)}</b>${i.active===false?' <span class="badge alerta">inativo</span>':''}</td><td>${i.kind==='produto'?'Produto':'Serviço'}</td><td>${BRL(i.price)}</td>
       <td>${i.stock==null?'—':i.stock+(i.min_stock!=null&&i.stock<=i.min_stock?' <span class="badge alerta">baixo</span>':'')}</td>
@@ -434,12 +443,16 @@ function renderCatalogo(){
     :'<p class="vazio">Nenhum item.</p>';
     $$('#cat-lista [data-ed]').forEach(b=>b.onclick=()=>formItem(buscar('items',b.dataset.ed)));
     $$('#cat-lista [data-del]').forEach(b=>b.onclick=()=>{if(confirmar('Excluir este item do catálogo?')){excluir('items',b.dataset.del);renderTudo();}});};
-  $('#cat-busca').oninput=listar;$('#cat-novo').onclick=()=>formItem(null);listar();
+  $('#cat-busca').oninput=listar;
+  $$('#aba-catalogo [data-cat]').forEach(b=>b.onclick=()=>{catFiltro=b.dataset.cat;$$('#aba-catalogo [data-cat]').forEach(x=>x.classList.toggle('cinza',x!==b));listar();});
+  $('#cat-novo-servico').onclick=()=>formItem(null,'servico');
+  $('#cat-novo-produto').onclick=()=>formItem(null,'produto');
+  listar();
 }
-function formItem(i){
-  abrirModal(`<h2>${i?'Editar':'Novo'} item</h2><form id="f-item">
+function formItem(i,kindPadrao){
+  abrirModal(`<h2>${i?'Editar':(kindPadrao==='produto'?'Novo produto':'Novo serviço')}</h2><form id="f-item">
     <label>Nome</label><input name="name" required value="${esc(i?.name||'')}">
-    <div class="linha"><div><label>Tipo</label><select name="kind"><option value="servico" ${i?.kind!=='produto'?'selected':''}>Serviço</option><option value="produto" ${i?.kind==='produto'?'selected':''}>Produto</option></select></div>
+    <div class="linha"><div><label>Categoria</label><select name="kind"><option value="servico" ${(i?.kind||kindPadrao)!=='produto'?'selected':''}>🛠️ Serviço</option><option value="produto" ${(i?.kind||kindPadrao)==='produto'?'selected':''}>📦 Produto</option></select></div>
     <div><label>Preço (R$)</label><input name="price" type="number" step="0.01" min="0" required value="${i?.price??''}"></div></div>
     <div class="linha"><div><label>Estoque atual (vazio = sem controle)</label><input name="stock" type="number" value="${i?.stock??''}"></div>
     <div><label>Estoque mínimo (alerta)</label><input name="min_stock" type="number" value="${i?.min_stock??''}"></div></div>
