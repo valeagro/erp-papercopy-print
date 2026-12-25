@@ -1090,21 +1090,60 @@ function moverPedido(tipo,id,coluna){
   r.status=tipo==='orcamento'?COLUNA_PARA_STATUS_ORC[coluna]:coluna;
   r.status_since=new Date().toISOString();
   gravar(tabela,r);renderTudo();
-  if(coluna==='finalizado'&&!r.sale_registered&&confirmar('Pedido finalizado! 🏁\nQuer registrar a venda dele no PDV agora?'))
-    converterPedidoPDV(tipo,id);
+  if(coluna==='finalizado'&&!r.sale_registered)abrirPagamentoPedido(tipo,id);
 }
-function converterPedidoPDV(tipo,id){
+function abrirPagamentoPedido(tipo,id){
   const tabela=tipo==='orcamento'?'quotes':'orders';
   const r=buscar(tabela,id);if(!r)return;
-  if(tipo==='orcamento'){r.sale_registered=true;gravar('quotes',r);converterOrcamentoPDV(r);return;}
-  r.sale_registered=true;gravar('orders',r);
-  carrinho=[{item_id:null,name:'Pedido '+(r.code||'')+(r.title?' — '+r.title:''),price:Math.round((+r.amount||0)*100)/100,qty:1}];
-  renderTudo();
-  $$('#abas button').forEach(x=>x.classList.toggle('ativo',x.dataset.aba==='pdv'));
-  ['dashboard','pdv','catalogo','clientes','orcamentos','pedidos','vendas','caixa','relatorios'].forEach(a=>$('#aba-'+a).classList.toggle('oculto',a!=='pdv'));
-  const sel=$('#pdv-cliente');if(sel&&r.client_id)sel.value=r.client_id;
-  alert('Pedido '+(r.code||'')+' carregado no PDV com o valor '+BRL(r.amount)+'. Escolha a forma de pagamento e finalize a venda.');
+  if(r.sale_registered)return alert('A venda deste pedido já foi registrada. Não será duplicada.');
+  const valorBase=tipo==='orcamento'?calcularOrcamento(r).precoFinal:(+r.amount||0);
+  const codigo=tipo==='orcamento'?codigoOrc(r):(r.code||'');
+  const descricao=(tipo==='orcamento'?'Orçamento ':'Pedido ')+codigo+(r.title?' — '+r.title:'');
+  abrirModal(`<h2>💳 Pagamento do pedido finalizado</h2>
+  <p><b>${esc(r.client_name||'Cliente')}</b><br>${esc(descricao)}</p>
+  <div class="totais" id="pag-ped-totais"></div>
+  <div class="linha"><div><label>Desconto (%)</label><input id="pag-ped-desconto" type="number" min="0" max="100" step="0.01" value="0"></div>
+  <div><label>Forma de pagamento</label><select id="pag-ped-forma">${PAGAMENTOS.map(p=>`<option>${p}</option>`).join('')}</select></div></div>
+  <div id="pag-ped-dinheiro" class="oculto"><label>Valor recebido (R$)</label><input id="pag-ped-recebido" type="number" step="0.01" min="0"><div id="pag-ped-troco">Troco: R$ 0,00</div></div>
+  <p style="color:var(--mut);font-size:.88rem">Ao confirmar, a venda é registrada e o pedido é marcado como venda registrada. Se cancelar, ele continua finalizado sem venda e o botão “Registrar venda” fica disponível.</p>
+  <div class="acoes" style="margin-top:14px"><button class="verde" id="pag-ped-confirmar">✔ Confirmar pagamento e registrar venda</button>
+  <button class="cinza" onclick="fecharModal()">Cancelar</button></div>`);
+  const atualizar=()=>{
+    const descPct=Math.min(100,Math.max(0,parseFloat($('#pag-ped-desconto').value)||0));
+    const desconto=Math.round(valorBase*descPct)/100;
+    const total=Math.round((valorBase-desconto)*100)/100;
+    $('#pag-ped-totais').innerHTML=`<p><span>Valor do pedido</span><span>${BRL(valorBase)}</span></p><p><span>Desconto</span><span>− ${BRL(desconto)}</span></p><p class="final"><span>Total a pagar</span><span>${BRL(total)}</span></p>`;
+    const forma=$('#pag-ped-forma').value;
+    $('#pag-ped-dinheiro').classList.toggle('oculto',forma!=='Dinheiro');
+    const rec=parseFloat($('#pag-ped-recebido').value)||0,t=$('#pag-ped-troco');
+    if(t){t.textContent=rec>=total&&total>0?`Troco: ${BRL(rec-total)}`:(rec>0?'Valor insuficiente!':'Troco: R$ 0,00');
+      t.style.background=rec>0&&rec<total?'#ffebee':'#e8f5e9';t.style.color=rec>0&&rec<total?'var(--err)':'var(--ok)';}
+    return{desconto,total,forma,rec};
+  };
+  $('#pag-ped-desconto').oninput=atualizar;
+  $('#pag-ped-recebido').oninput=atualizar;
+  $('#pag-ped-forma').onchange=atualizar;
+  atualizar();
+  $('#pag-ped-confirmar').onclick=()=>{
+    const atual=buscar(tabela,id);
+    if(!atual||atual.sale_registered)return alert('A venda deste pedido já foi registrada. Não será duplicada.');
+    const{desconto,total,forma,rec}=atualizar();
+    if(total<0)return alert('Total inválido.');
+    if(forma==='Dinheiro'&&rec<total)return alert('Valor recebido menor que o total!');
+    if(forma==='Fiado'&&!atual.client_id&&!atual.client_name&&!confirmar('Fiado sem cliente identificado. Continuar mesmo assim?'))return;
+    const venda={id:uid(),created_at:new Date().toISOString(),client_id:atual.client_id||null,
+      client_name:atual.client_name||null,
+      items:[{item_id:null,name:descricao,price:Math.round(valorBase*100)/100,qty:1}],
+      subtotal:Math.round(valorBase*100)/100,discount:desconto,total,payment_method:forma,paid:forma!=='Fiado',
+      received:forma==='Dinheiro'?rec:null,change:forma==='Dinheiro'?Math.round((rec-total)*100)/100:0,
+      seller:usuario?usuario.email:'local'};
+    gravar('sales',venda);
+    atual.sale_registered=true;
+    gravar(tabela,atual);
+    fecharModal();renderTudo();mostrarRecibo(venda);
+  };
 }
+function converterPedidoPDV(tipo,id){abrirPagamentoPedido(tipo,id);}
 function formPedido(o){
   const clientes=dados.clients;
   abrirModal(`<h2>${o?'✏️ Editar pedido':'＋ Novo pedido'}</h2>
@@ -1134,7 +1173,8 @@ function formPedido(o){
     if(!registro.code)registro.code='PED-'+new Date().toISOString().slice(2,10).replace(/-/g,'')+'-'+registro.id.slice(0,4).toUpperCase();
     if(!o||o.status!==status)registro.status_since=new Date().toISOString();
     gravar('orders',registro);fecharModal();renderTudo();
-    alert('Pedido '+registro.code+' salvo! ✓');
+    if(status==='finalizado'&&!registro.sale_registered)abrirPagamentoPedido('pedido',registro.id);
+    else alert('Pedido '+registro.code+' salvo! ✓');
   };
 }
 function renderPedidos(){
