@@ -185,6 +185,36 @@ const uid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxx
 const hojeStr=()=>new Date().toLocaleDateString('en-CA');
 const dataBR=iso=>new Date(iso).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 const PAGAMENTOS=['Pix','Dinheiro','Cartão de Crédito','Cartão de Débito','Fiado'];
+/* Parcelamento no crédito: installments/installment_value vão na venda e
+   também embutidos no jsonb items (meta), porque sales não tem essas
+   colunas — assim sincroniza com a nuvem sem quebrar o schema. */
+const MAX_PARCELAS=12;
+const valorParcela=(total,n)=>Math.round((+total||0)/Math.max(1,n)*100)/100;
+const opcoesParcelas=(total,sel=1)=>Array.from({length:MAX_PARCELAS},(_,i)=>i+1)
+  .map(n=>`<option value="${n}" ${n===+sel?'selected':''}>${n}x de ${BRL(valorParcela(total,n))}</option>`).join('');
+const itensVenda=v=>(v.items||[]).filter(i=>!i.meta);
+function parcelasVenda(v){
+  const meta=(v.items||[]).find(i=>i.meta==='parcelas');
+  const n=+(v.installments||meta?.installments)||0;
+  if(v.payment_method!=='Cartão de Crédito'||n<1)return null;
+  return{installments:n,installment_value:+(v.installment_value||meta?.installment_value)||valorParcela(v.total,n)};
+}
+const textoParcelas=v=>{const p=parcelasVenda(v);return p?`${p.installments}x de ${BRL(p.installment_value)}`:'';};
+function aplicarParcelas(venda,forma,total,n){
+  venda.items=itensVenda(venda);
+  if(forma==='Cartão de Crédito'){
+    venda.installments=Math.min(MAX_PARCELAS,Math.max(1,parseInt(n)||1));
+    venda.installment_value=valorParcela(total,venda.installments);
+    venda.items.push({meta:'parcelas',installments:venda.installments,installment_value:venda.installment_value});
+  }else{venda.installments=null;venda.installment_value=null;}
+  return venda;
+}
+/* No upsert pra nuvem, installments/installment_value não são colunas de
+   sales: vão só dentro do jsonb items. */
+function registroParaNuvem(tabela,registro){
+  if(tabela!=='sales')return registro;
+  const r={...registro};delete r.installments;delete r.installment_value;return r;
+}
 
 /* ============ estado local (cache + fila offline) ============ */
 const LS={cfg:'papercopy_cfg',dados:'papercopy_dados',fila:'papercopy_fila',local:'papercopy_modo_local'};
@@ -222,7 +252,7 @@ async function sincronizar(manual=false){
     for(;;){
       while(fila.length){
         const op=fila[0];let erro=null;
-        if(op.op==='upsert')({error:erro}=await sb.from(op.tabela).upsert(op.registro));
+        if(op.op==='upsert')({error:erro}=await sb.from(op.tabela).upsert(registroParaNuvem(op.tabela,op.registro)));
         else({error:erro}=await sb.from(op.tabela).delete().eq('id',op.id));
         if(erro)throw erro;
         fila.shift();salvarLocal();
@@ -296,7 +326,7 @@ function renderDashboard(){
   </div>
   ${estoqueBaixo.length?`<div class="card"><h2>⚠️ Estoque baixo</h2>${estoqueBaixo.map(i=>`<p>${esc(i.name)} — restam <b>${i.stock}</b> (mínimo ${i.min_stock})</p>`).join('')}</div>`:''}
   <div class="card"><h2>Últimas vendas</h2>${vd.length?`<table><tr><th>Hora</th><th>Itens</th><th>Pagamento</th><th>Total</th></tr>
-    ${[...vd].reverse().slice(0,8).map(v=>`<tr><td>${dataBR(v.created_at).slice(11)}</td><td>${v.items.map(i=>`${i.qty}x ${esc(i.name)}`).join(', ')}</td><td>${esc(v.payment_method)}</td><td><b>${BRL(v.total)}</b></td></tr>`).join('')}</table>`
+    ${[...vd].reverse().slice(0,8).map(v=>`<tr><td>${dataBR(v.created_at).slice(11)}</td><td>${itensVenda(v).map(i=>`${i.qty}x ${esc(i.name)}`).join(', ')}</td><td>${esc(v.payment_method)}</td><td><b>${BRL(v.total)}</b></td></tr>`).join('')}</table>`
     :'<p class="vazio">Nenhuma venda hoje ainda. Vá ao PDV para começar.</p>'}</div>`;
 }
 
@@ -326,6 +356,7 @@ function renderPDV(){
       <div><label>Pagamento</label><select id="pdv-pagamento">${PAGAMENTOS.map(p=>`<option>${p}</option>`).join('')}</select></div>
     </div>
     <div id="area-dinheiro" class="oculto"><label>Valor recebido (R$)</label><input id="pdv-recebido" type="number" step="0.01" min="0"><div id="troco">Troco: R$ 0,00</div></div>
+    <div id="area-parcelas" class="oculto"><label>Parcelas no cartão de crédito</label><select id="pdv-parcelas"></select></div>
     <div class="totais" id="pdv-totais"></div>
     <button class="verde" id="pdv-finalizar" style="width:100%;margin-top:14px;padding:15px;font-size:1.05rem">✔ Finalizar venda</button>
   </div></div>`;
@@ -335,7 +366,8 @@ function renderPDV(){
     if(!n||!(p>0)||!(q>0))return alert('Preencha nome, preço válido e quantidade.');
     addCarrinho({item_id:null,name:n,price:p,qty:q});$('#av-nome').value='';$('#av-preco').value='';$('#av-qtd').value=1;};
   $('#pdv-desconto').oninput=renderCarrinho;$('#pdv-recebido').oninput=renderCarrinho;
-  $('#pdv-pagamento').onchange=e=>{$('#area-dinheiro').classList.toggle('oculto',e.target.value!=='Dinheiro');renderCarrinho();};
+  $('#pdv-pagamento').onchange=e=>{$('#area-dinheiro').classList.toggle('oculto',e.target.value!=='Dinheiro');
+    $('#area-parcelas').classList.toggle('oculto',e.target.value!=='Cartão de Crédito');renderCarrinho();};
   $('#pdv-finalizar').onclick=finalizarVenda;
   renderCarrinho();
 }
@@ -353,6 +385,8 @@ function renderCarrinho(){
   $$('#carrinho-area [data-rem]').forEach(b=>b.onclick=()=>{carrinho.splice(b.dataset.rem,1);renderCarrinho();});
   const{sub,desc,total}=totaisPDV();
   $('#pdv-totais').innerHTML=`<p><span>Subtotal</span><span>${BRL(sub)}</span></p><p><span>Desconto</span><span>− ${BRL(desc)}</span></p><p class="final"><span>Total</span><span>${BRL(total)}</span></p>`;
+  const selParc=$('#pdv-parcelas');
+  if(selParc){const atual=selParc.value||1;selParc.innerHTML=opcoesParcelas(total,atual);}
   const rec=parseFloat($('#pdv-recebido')?.value)||0,t=$('#troco');
   if(t){t.textContent=rec>=total&&total>0?`Troco: ${BRL(rec-total)}`:(rec>0?'Valor insuficiente!':'Troco: R$ 0,00');
     t.style.background=rec>0&&rec<total?'#ffebee':'#e8f5e9';t.style.color=rec>0&&rec<total?'var(--err)':'var(--ok)';}
@@ -369,14 +403,15 @@ function finalizarVenda(){
     subtotal:sub,discount:desc,total,payment_method:pag,paid:pag!=='Fiado',
     received:pag==='Dinheiro'?rec:null,change:pag==='Dinheiro'?rec-total:0,
     seller:usuario?usuario.email:'local'};
+  aplicarParcelas(venda,pag,total,$('#pdv-parcelas')?.value);
   gravar('sales',venda);
   carrinho.forEach(i=>{if(i.item_id){const it=buscar('items',i.item_id);if(it&&it.stock!=null){it.stock-=i.qty;gravar('items',it);}}});
   carrinho=[];renderTudo();mostrarRecibo(venda);
 }
 function textoRecibo(v){
   return `PAPERCOPY PRINT\nGráfica Rápida & Papelaria Personalizada\n--------------------------------\n${dataBR(v.created_at)}${v.client_name?`\nCliente: ${v.client_name}`:''}\n--------------------------------\n`+
-  v.items.map(i=>`${i.qty}x ${i.name} .... ${BRL(i.price*i.qty)}`).join('\n')+
-  `\n--------------------------------\nSubtotal: ${BRL(v.subtotal)}${v.discount?`\nDesconto: − ${BRL(v.discount)}`:''}\nTOTAL: ${BRL(v.total)}\nPagamento: ${v.payment_method}${v.change?`\nTroco: ${BRL(v.change)}`:''}\n--------------------------------\nObrigado pela preferência! 💜`;
+  itensVenda(v).map(i=>`${i.qty}x ${i.name} .... ${BRL(i.price*i.qty)}`).join('\n')+
+  `\n--------------------------------\nSubtotal: ${BRL(v.subtotal)}${v.discount?`\nDesconto: − ${BRL(v.discount)}`:''}\nTOTAL: ${BRL(v.total)}\nPagamento: ${v.payment_method}${textoParcelas(v)?` (${textoParcelas(v)})`:''}${v.change?`\nTroco: ${BRL(v.change)}`:''}\n--------------------------------\nObrigado pela preferência! 💜`;
 }
 const LS_LARGURA_NOTINHA='papercopy_largura_notinha';
 function larguraNotinhaSalva(){const l=localStorage.getItem(LS_LARGURA_NOTINHA);return l==='58'?'58':'80';}
@@ -392,14 +427,14 @@ function htmlNotinha(v,largura){
     ${v.client_name?linha('Cliente:',esc(v.client_name)):''}
     ${v.seller?linha('Vendedor:',esc(v.seller)):''}
     ${(v.client_name||v.seller)?'<div class="sep"></div>':''}
-    ${v.items.map(i=>`<div class="item-nome">${i.qty}x ${esc(i.name)}</div>
+    ${itensVenda(v).map(i=>`<div class="item-nome">${i.qty}x ${esc(i.name)}</div>
       <div class="item-detalhe"><span>${i.qty} x ${BRL(i.price)}</span><span>${BRL(i.price*i.qty)}</span></div>`).join('')}
     <div class="sep"></div>
     ${linha('Subtotal:',BRL(v.subtotal))}
     ${v.discount?linha('Desconto:','− '+BRL(v.discount)):''}
     ${linha('TOTAL:',BRL(v.total),'total')}
     <div class="sep"></div>
-    ${linha('Pagamento:',esc(v.payment_method))}
+    ${linha('Pagamento:',esc(v.payment_method)+(textoParcelas(v)?' ('+textoParcelas(v)+')':''))}
     ${v.received!=null?linha('Recebido:',BRL(v.received)):''}
     ${v.change?linha('Troco:',BRL(v.change)):''}
     ${v.payment_method==='Fiado'?linha('Situação:',v.paid?'Pago':'Fiado — em aberto'):''}
@@ -526,8 +561,8 @@ function historicoCliente(id){
   const c=buscar('clients',id),vs=dados.sales.filter(v=>v.client_id===id).reverse();
   abrirModal(`<h2>${esc(c.name)}</h2><p style="color:var(--mut)">${esc(c.phone||'')}</p>
   ${vs.length?`<table><tr><th>Data</th><th>Itens</th><th>Pagamento</th><th>Total</th><th></th></tr>
-  ${vs.map(v=>`<tr><td>${dataBR(v.created_at)}</td><td>${v.items.map(i=>`${i.qty}x ${esc(i.name)}`).join(', ')}</td>
-    <td>${esc(v.payment_method)}${v.payment_method==='Fiado'?(v.paid?' <span class="badge pago">pago</span>':' <span class="badge fiado">em aberto</span>'):''}</td><td><b>${BRL(v.total)}</b></td>
+  ${vs.map(v=>`<tr><td>${dataBR(v.created_at)}</td><td>${itensVenda(v).map(i=>`${i.qty}x ${esc(i.name)}`).join(', ')}</td>
+    <td>${esc(v.payment_method)}${textoParcelas(v)?`<br><small>${textoParcelas(v)}</small>`:''}${v.payment_method==='Fiado'?(v.paid?' <span class="badge pago">pago</span>':' <span class="badge fiado">em aberto</span>'):''}</td><td><b>${BRL(v.total)}</b></td>
     <td>${v.payment_method==='Fiado'&&!v.paid?`<button class="pequeno verde" data-quitar="${v.id}">Quitar</button>`:''}</td></tr>`).join('')}</table>`
   :'<p class="vazio">Sem compras ainda.</p>'}
   <button class="cinza" style="margin-top:14px" onclick="fecharModal()">Fechar</button>`);
@@ -540,8 +575,8 @@ function renderVendas(){
   $('#aba-vendas').innerHTML=`<div class="card"><h2>Histórico de vendas</h2>
   ${vs.length?`<table><tr><th>Data</th><th>Cliente</th><th>Itens</th><th>Pagamento</th><th>Total</th><th></th></tr>
   ${vs.map(v=>`<tr><td>${dataBR(v.created_at)}</td><td>${esc(v.client_name||'—')}</td>
-    <td>${v.items.map(i=>`${i.qty}x ${esc(i.name)}`).join(', ')}</td>
-    <td>${esc(v.payment_method)}${v.payment_method==='Fiado'?(v.paid?' <span class="badge pago">pago</span>':' <span class="badge fiado">aberto</span>'):''}<br><small>${esc(v.seller||'')}</small></td>
+    <td>${itensVenda(v).map(i=>`${i.qty}x ${esc(i.name)}`).join(', ')}</td>
+    <td>${esc(v.payment_method)}${textoParcelas(v)?`<br><small>${textoParcelas(v)}</small>`:''}${v.payment_method==='Fiado'?(v.paid?' <span class="badge pago">pago</span>':' <span class="badge fiado">aberto</span>'):''}<br><small>${esc(v.seller||'')}</small></td>
     <td><b>${BRL(v.total)}</b></td>
     <td><div class="acoes"><button class="pequeno cinza" data-rec="${v.id}">Recibo</button><button class="pequeno cinza" data-ed="${v.id}">✏️</button><button class="pequeno vermelho" data-del="${v.id}">🗑</button></div></td></tr>`).join('')}</table>`
   :'<p class="vazio">Nenhuma venda registrada.</p>'}</div>`;
@@ -550,13 +585,18 @@ function renderVendas(){
   $$('#aba-vendas [data-ed]').forEach(b=>b.onclick=()=>formVenda(buscar('sales',b.dataset.ed)));
 }
 function formVenda(v){
-  abrirModal(`<h2>Editar venda</h2><p style="color:var(--mut)">${dataBR(v.created_at)} — ${v.items.map(i=>`${i.qty}x ${esc(i.name)}`).join(', ')}</p><form id="f-venda">
-    <label>Forma de pagamento</label><select name="payment_method">${PAGAMENTOS.map(p=>`<option ${p===v.payment_method?'selected':''}>${p}</option>`).join('')}</select>
-    <label>Total (R$)</label><input name="total" type="number" step="0.01" min="0" value="${v.total}">
+  abrirModal(`<h2>Editar venda</h2><p style="color:var(--mut)">${dataBR(v.created_at)} — ${itensVenda(v).map(i=>`${i.qty}x ${esc(i.name)}`).join(', ')}</p><form id="f-venda">
+    <label>Forma de pagamento</label><select name="payment_method" id="fv-pagamento">${PAGAMENTOS.map(p=>`<option ${p===v.payment_method?'selected':''}>${p}</option>`).join('')}</select>
+    <div id="fv-parcelas-area" class="${v.payment_method==='Cartão de Crédito'?'':'oculto'}"><label>Parcelas no cartão de crédito</label><select name="installments" id="fv-parcelas">${opcoesParcelas(v.total,parcelasVenda(v)?.installments||1)}</select></div>
+    <label>Total (R$)</label><input name="total" id="fv-total" type="number" step="0.01" min="0" value="${v.total}">
     <label><input type="checkbox" name="paid" style="width:auto" ${v.paid?'checked':''}> Pago (desmarque para fiado em aberto)</label>
     <div class="acoes" style="margin-top:16px"><button class="verde" type="submit">Salvar</button><button type="button" class="cinza" onclick="fecharModal()">Cancelar</button></div></form>`);
+  const fvAtualizar=()=>{$('#fv-parcelas-area').classList.toggle('oculto',$('#fv-pagamento').value!=='Cartão de Crédito');
+    const atual=$('#fv-parcelas').value||1;$('#fv-parcelas').innerHTML=opcoesParcelas(parseFloat($('#fv-total').value)||0,atual);};
+  $('#fv-pagamento').onchange=fvAtualizar;$('#fv-total').oninput=fvAtualizar;
   $('#f-venda').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);
     v.payment_method=f.get('payment_method');v.total=parseFloat(f.get('total'))||0;v.paid=!!f.get('paid');
+    aplicarParcelas(v,v.payment_method,v.total,f.get('installments'));
     gravar('sales',v);fecharModal();renderTudo();};
 }
 
@@ -617,7 +657,7 @@ function renderRelatorios(){
     const vs=dados.sales.filter(v=>{const d=v.created_at.slice(0,10);return d>=de&&d<=ate;});
     const fat=vs.reduce((s,v)=>s+ +v.total,0);
     const porPag=PAGAMENTOS.map(p=>[p,vs.filter(v=>v.payment_method===p).reduce((s,v)=>s+ +v.total,0)]).filter(x=>x[1]>0);
-    const cont={};vs.forEach(v=>v.items.forEach(i=>{cont[i.name]=cont[i.name]||{q:0,v:0};cont[i.name].q+=i.qty;cont[i.name].v+=i.price*i.qty;}));
+    const cont={};vs.forEach(v=>itensVenda(v).forEach(i=>{cont[i.name]=cont[i.name]||{q:0,v:0};cont[i.name].q+=i.qty;cont[i.name].v+=i.price*i.qty;}));
     const top=Object.entries(cont).sort((a,b)=>b[1].q-a[1].q).slice(0,10);
     $('#rel-resultado').innerHTML=`<div class="cards-dash">
       <div class="dash"><h3>Faturamento no período</h3><p>${BRL(fat)}</p></div>
@@ -655,7 +695,7 @@ function exportarRelatorioCSV(de,ate){
   PAGAMENTOS.forEach(p=>{const t=vs.filter(v=>v.payment_method===p).reduce((s,v)=>s+ +v.total,0);if(t>0)linhas.push([p,csvNumero(t)]);});
   linhas.push([]);
   linhas.push(['Mais vendidos','Quantidade','Valor (R$)']);
-  const cont={};vs.forEach(v=>(v.items||[]).forEach(i=>{cont[i.name]=cont[i.name]||{q:0,v:0};cont[i.name].q+=+i.qty||0;cont[i.name].v+=(+i.price||0)*(+i.qty||0);}));
+  const cont={};vs.forEach(v=>itensVenda(v).forEach(i=>{cont[i.name]=cont[i.name]||{q:0,v:0};cont[i.name].q+=+i.qty||0;cont[i.name].v+=(+i.price||0)*(+i.qty||0);}));
   Object.entries(cont).sort((a,b)=>b[1].q-a[1].q).forEach(([n,x])=>linhas.push([n,x.q,csvNumero(x.v)]));
   linhas.push([]);
   linhas.push(['Data','Hora','Cliente','Pagamento','Pago','Itens','Subtotal (R$)','Desconto (R$)','Total (R$)','Vendedor']);
@@ -663,7 +703,7 @@ function exportarRelatorioCSV(de,ate){
     const d=new Date(v.created_at);
     linhas.push([d.toLocaleDateString('pt-BR'),d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),
       v.client_name||'',v.payment_method||'',v.paid?'Sim':'Não',
-      (v.items||[]).map(i=>`${i.qty}x ${i.name}`).join(', '),
+      itensVenda(v).map(i=>`${i.qty}x ${i.name}`).join(', '),
       csvNumero(v.subtotal),csvNumero(v.discount),csvNumero(v.total),v.seller||'']);
   });
   if(!vs.length)linhas.push(['Sem vendas no período selecionado']);
@@ -1105,6 +1145,7 @@ function abrirPagamentoPedido(tipo,id){
   <div class="linha"><div><label>Desconto (%)</label><input id="pag-ped-desconto" type="number" min="0" max="100" step="0.01" value="0"></div>
   <div><label>Forma de pagamento</label><select id="pag-ped-forma">${PAGAMENTOS.map(p=>`<option>${p}</option>`).join('')}</select></div></div>
   <div id="pag-ped-dinheiro" class="oculto"><label>Valor recebido (R$)</label><input id="pag-ped-recebido" type="number" step="0.01" min="0"><div id="pag-ped-troco">Troco: R$ 0,00</div></div>
+  <div id="pag-ped-parcelas-area" class="oculto"><label>Parcelas no cartão de crédito</label><select id="pag-ped-parcelas"></select></div>
   <p style="color:var(--mut);font-size:.88rem">Ao confirmar, a venda é registrada e o pedido é marcado como venda registrada. Se cancelar, ele continua finalizado sem venda e o botão “Registrar venda” fica disponível.</p>
   <div class="acoes" style="margin-top:14px"><button class="verde" id="pag-ped-confirmar">✔ Confirmar pagamento e registrar venda</button>
   <button class="cinza" onclick="fecharModal()">Cancelar</button></div>`);
@@ -1115,10 +1156,13 @@ function abrirPagamentoPedido(tipo,id){
     $('#pag-ped-totais').innerHTML=`<p><span>Valor do pedido</span><span>${BRL(valorBase)}</span></p><p><span>Desconto</span><span>− ${BRL(desconto)}</span></p><p class="final"><span>Total a pagar</span><span>${BRL(total)}</span></p>`;
     const forma=$('#pag-ped-forma').value;
     $('#pag-ped-dinheiro').classList.toggle('oculto',forma!=='Dinheiro');
+    $('#pag-ped-parcelas-area').classList.toggle('oculto',forma!=='Cartão de Crédito');
+    const selParc=$('#pag-ped-parcelas');const atualParc=selParc.value||1;
+    selParc.innerHTML=opcoesParcelas(total,atualParc);
     const rec=parseFloat($('#pag-ped-recebido').value)||0,t=$('#pag-ped-troco');
     if(t){t.textContent=rec>=total&&total>0?`Troco: ${BRL(rec-total)}`:(rec>0?'Valor insuficiente!':'Troco: R$ 0,00');
       t.style.background=rec>0&&rec<total?'#ffebee':'#e8f5e9';t.style.color=rec>0&&rec<total?'var(--err)':'var(--ok)';}
-    return{desconto,total,forma,rec};
+    return{desconto,total,forma,rec,parcelas:parseInt($('#pag-ped-parcelas').value)||1};
   };
   $('#pag-ped-desconto').oninput=atualizar;
   $('#pag-ped-recebido').oninput=atualizar;
@@ -1127,7 +1171,7 @@ function abrirPagamentoPedido(tipo,id){
   $('#pag-ped-confirmar').onclick=()=>{
     const atual=buscar(tabela,id);
     if(!atual||atual.sale_registered)return alert('A venda deste pedido já foi registrada. Não será duplicada.');
-    const{desconto,total,forma,rec}=atualizar();
+    const{desconto,total,forma,rec,parcelas}=atualizar();
     if(total<0)return alert('Total inválido.');
     if(forma==='Dinheiro'&&rec<total)return alert('Valor recebido menor que o total!');
     if(forma==='Fiado'&&!atual.client_id&&!atual.client_name&&!confirmar('Fiado sem cliente identificado. Continuar mesmo assim?'))return;
@@ -1137,6 +1181,7 @@ function abrirPagamentoPedido(tipo,id){
       subtotal:Math.round(valorBase*100)/100,discount:desconto,total,payment_method:forma,paid:forma!=='Fiado',
       received:forma==='Dinheiro'?rec:null,change:forma==='Dinheiro'?Math.round((rec-total)*100)/100:0,
       seller:usuario?usuario.email:'local'};
+    aplicarParcelas(venda,forma,total,parcelas);
     gravar('sales',venda);
     atual.sale_registered=true;
     gravar(tabela,atual);
