@@ -183,6 +183,7 @@ const BRL=v=>(+v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c=='x'?r:(r&0x3|0x8)).toString(16)});
 const hojeStr=()=>new Date().toLocaleDateString('en-CA');
+const dataLocalStr=iso=>{const d=new Date(iso);return isNaN(d)?String(iso||'').slice(0,10):d.toLocaleDateString('en-CA');};
 const dataBR=iso=>new Date(iso).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 const PAGAMENTOS=['Pix','Dinheiro','Cartão de Crédito','Cartão de Débito','Fiado'];
 /* Parcelamento no crédito: installments/installment_value vão na venda e
@@ -312,12 +313,12 @@ function fecharModal(){$('#modal-raiz').innerHTML='';}
 function confirmar(msg){return confirm(msg);}
 
 /* ============ dashboard ============ */
-const vendasDoDia=()=>dados.sales.filter(v=>v.created_at&&v.created_at.slice(0,10)===hojeStr());
+const vendasDoDia=()=>dados.sales.filter(v=>v.created_at&&dataLocalStr(v.created_at)===hojeStr());
 function renderDashboard(){
   const vd=vendasDoDia(),fat=vd.reduce((s,v)=>s+ +v.total,0);
   const fiado=dados.sales.filter(v=>v.payment_method==='Fiado'&&!v.paid).reduce((s,v)=>s+ +v.total,0);
   const estoqueBaixo=dados.items.filter(i=>i.stock!=null&&i.min_stock!=null&&i.stock<=i.min_stock);
-  $('#aba-dashboard').innerHTML=`
+  $('#aba-dashboard').innerHTML=`${bannerCaixa()}
   <div class="cards-dash">
     <div class="dash"><h3>Faturamento hoje</h3><p>${BRL(fat)}</p></div>
     <div class="dash"><h3>Vendas hoje</h3><p>${vd.length}</p></div>
@@ -334,7 +335,7 @@ function renderDashboard(){
 let carrinho=[];
 function renderPDV(){
   const itens=dados.items.filter(i=>i.active!==false);
-  $('#aba-pdv').innerHTML=`<div class="grade">
+  $('#aba-pdv').innerHTML=`${bannerCaixa()}<div class="grade">
   <div>
     <div class="card"><h2>Toque para adicionar</h2>
       <input class="busca" id="pdv-busca" placeholder="🔍 Buscar serviço/produto…">
@@ -397,6 +398,7 @@ function finalizarVenda(){
   if(pag==='Dinheiro'&&rec<total)return alert('Valor recebido menor que o total!');
   const clienteId=$('#pdv-cliente').value||null;
   if(pag==='Fiado'&&!clienteId&&!confirmar('Fiado sem cliente selecionado. Continuar mesmo assim?'))return;
+  if(!avisarCaixaNaoAberto())return;
   const venda={id:uid(),created_at:new Date().toISOString(),client_id:clienteId,
     client_name:clienteId?(buscar('clients',clienteId)||{}).name||null:null,
     items:carrinho.map(i=>({item_id:i.item_id,name:i.name,price:i.price,qty:i.qty})),
@@ -600,73 +602,170 @@ function formVenda(v){
     gravar('sales',v);fecharModal();renderTudo();};
 }
 
-/* ============ caixa ============ */
+/* ============ caixa (abertura/fechamento diário) ============ */
+/* A abertura é registrada como um suprimento marcado "[ABERTURA DE CAIXA]"
+   em cash_movements: o fundo inicial entra no dinheiro esperado da gaveta
+   e sincroniza com o banco atual, sem tabela/coluna nova. Estado do dia:
+   aberto se a última abertura de hoje é posterior ao último fechamento de
+   hoje; no dia seguinte, sem abertura nova, o caixa consta não aberto. */
+const MARCA_ABERTURA='[ABERTURA DE CAIXA]';
+const ehAbertura=m=>m&&m.kind==='suprimento'&&String(m.description||'').startsWith(MARCA_ABERTURA);
+const rotuloMov=m=>ehAbertura(m)?'🔓 Abertura (fundo inicial)':({sangria:'⬇️ Sangria',suprimento:'⬆️ Suprimento',despesa:'🧾 Despesa'}[m.kind]||m.kind);
+const descricaoMov=m=>String(m.description||'').replace(MARCA_ABERTURA,'').trim()||'—';
+function estadoCaixaHoje(){
+  const hoje=hojeStr();
+  const aberturas=dados.cash_movements.filter(m=>ehAbertura(m)&&dataLocalStr(m.created_at)===hoje)
+    .sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
+  const fechamentos=dados.cash_closings.filter(f=>dataLocalStr(f.created_at)===hoje)
+    .sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
+  const abertura=aberturas[aberturas.length-1]||null;
+  const fechamento=fechamentos[fechamentos.length-1]||null;
+  const aberto=!!abertura&&(!fechamento||new Date(abertura.created_at)>new Date(fechamento.created_at));
+  return{aberto,abertura,fechamento,aberturas,jaFechouHoje:!!fechamento&&!aberto};
+}
+function bannerCaixa(){
+  const e=estadoCaixaHoje();
+  if(e.aberto)return`<div class="card" style="border-left:6px solid var(--ok)"><b>🟢 Caixa de hoje ABERTO</b> desde ${dataBR(e.abertura.created_at).slice(11)} · fundo inicial ${BRL(e.abertura.amount)}</div>`;
+  return`<div class="card" style="border-left:6px solid var(--err)"><b>🔴 Caixa de hoje ${e.jaFechouHoje?'FECHADO':'NÃO ABERTO'}</b> — entrar no sistema não abre o caixa. Abra na aba <b>💰 Caixa</b> informando o fundo inicial${e.jaFechouHoje?' (dá pra reabrir se precisar)':''}. Vendas sem abrir não são bloqueadas, mas o sistema avisa.</div>`;
+}
+function avisarCaixaNaoAberto(){
+  if(estadoCaixaHoje().aberto)return true;
+  return confirmar('⚠️ O caixa de hoje ainda não foi aberto.\n\nO ideal é abrir na aba 💰 Caixa com o fundo inicial antes de vender.\nRegistrar esta venda mesmo assim?');
+}
 function renderCaixa(){
   const vd=vendasDoDia();
   const porPag=p=>vd.filter(v=>v.payment_method===p&&v.paid).reduce((s,v)=>s+ +v.total,0);
-  const movs=dados.cash_movements.filter(m=>m.created_at.slice(0,10)===hojeStr());
+  const movs=dados.cash_movements.filter(m=>dataLocalStr(m.created_at)===hojeStr());
   const somaMov=t=>movs.filter(m=>m.kind===t).reduce((s,m)=>s+ +m.amount,0);
+  const fundoInicial=movs.filter(ehAbertura).reduce((s,m)=>s+ +m.amount,0);
+  const suprimentos=somaMov('suprimento')-fundoInicial;
   const esperado=porPag('Dinheiro')+somaMov('suprimento')-somaMov('sangria')-somaMov('despesa');
-  $('#aba-caixa').innerHTML=`<div class="grade">
-  <div class="card"><h2>Caixa de hoje</h2><table>
-    ${PAGAMENTOS.map(p=>`<tr><td>${p}</td><td style="text-align:right"><b>${BRL(porPag(p))}</b></td></tr>`).join('')}
-    <tr><td>Suprimentos</td><td style="text-align:right">${BRL(somaMov('suprimento'))}</td></tr>
+  const est=estadoCaixaHoje();
+  $('#aba-caixa').innerHTML=`${bannerCaixa()}<div class="grade">
+  <div class="card"><h2>Caixa de hoje — ${est.aberto?'🟢 aberto':(est.jaFechouHoje?'🔒 fechado':'🔴 não aberto')}</h2>
+    ${est.aberto?`<table>
+    ${PAGAMENTOS.map(p=>`<tr><td>Vendas ${p}${p==='Fiado'?' (pago)':''}</td><td style="text-align:right"><b>${BRL(porPag(p))}</b></td></tr>`).join('')}
+    <tr><td>Fundo inicial (abertura)</td><td style="text-align:right">${BRL(fundoInicial)}</td></tr>
+    <tr><td>Suprimentos</td><td style="text-align:right">${BRL(suprimentos)}</td></tr>
     <tr><td>Sangrias</td><td style="text-align:right">− ${BRL(somaMov('sangria'))}</td></tr>
     <tr><td>Despesas</td><td style="text-align:right">− ${BRL(somaMov('despesa'))}</td></tr>
     <tr><td><b>Dinheiro esperado na gaveta</b></td><td style="text-align:right"><b>${BRL(esperado)}</b></td></tr></table>
     <label>Valor contado na gaveta (R$)</label><input id="cx-contado" type="number" step="0.01" min="0">
-    <button class="rosa" id="cx-fechar" style="width:100%;margin-top:14px">🔒 Fechar caixa do dia</button>
+    <button class="rosa" id="cx-fechar" style="width:100%;margin-top:14px">🔒 Fechar caixa do dia</button>`
+    :`<p>Para começar o dia, informe o dinheiro que já está na gaveta (troco/fundo) e abra o caixa. Amanhã será preciso abrir de novo — o caixa não abre sozinho ao entrar no sistema.</p>
+    <label>Fundo inicial na gaveta (R$)</label><input id="cx-fundo" type="number" step="0.01" min="0" value="0">
+    <button class="verde" id="cx-abrir" style="width:100%;margin-top:14px;padding:14px">🔓 ${est.jaFechouHoje?'Reabrir':'Abrir'} caixa de hoje</button>
+    ${vd.length||movs.length?`<p style="color:var(--mut)">Já há ${vd.length} venda(s) e ${movs.length} movimentação(ões) hoje registradas sem abertura — ao abrir, elas entram na conferência do dia.</p>`:''}`}
     <h2 style="margin-top:22px">Fechamentos anteriores</h2>
-    ${dados.cash_closings.length?`<table><tr><th>Data</th><th>Faturamento</th><th>Vendas</th><th>Diferença</th></tr>
-      ${[...dados.cash_closings].reverse().map(f=>`<tr><td>${dataBR(f.created_at)}</td><td>${BRL(f.revenue)}</td><td>${f.sales_count}</td><td>${BRL(f.difference||0)}</td></tr>`).join('')}</table>`
+    ${dados.cash_closings.length?`<table><tr><th>Data</th><th>Faturamento</th><th>Vendas</th><th>Esperado</th><th>Contado</th><th>Diferença</th></tr>
+      ${[...dados.cash_closings].reverse().map(f=>`<tr><td>${dataBR(f.created_at)}</td><td>${BRL(f.revenue)}</td><td>${f.sales_count}</td><td>${BRL(f.expected_cash||0)}</td><td>${BRL(f.counted_cash||0)}</td><td>${BRL(f.difference||0)}</td></tr>`).join('')}</table>`
       :'<p class="vazio">Nenhum fechamento ainda.</p>'}
   </div>
   <div class="card"><h2>Movimentação</h2><form id="f-mov">
     <label>Tipo</label><select name="kind"><option value="sangria">Sangria (retirada)</option><option value="suprimento">Suprimento (entrada)</option><option value="despesa">Despesa</option></select>
     <label>Valor (R$)</label><input name="amount" type="number" step="0.01" min="0" required>
-    <label>Descrição</label><input name="description" placeholder="Ex.: troco, compra de papel…">
+    <label>Descrição</label><input name="description" placeholder="Ex.: retirada para o banco, compra de papel…">
     <button style="width:100%;margin-top:14px">Registrar</button></form>
     <h2 style="margin-top:22px">Movimentações de hoje</h2>
-    ${movs.length?`<table><tr><th>Tipo</th><th>Descrição</th><th>Valor</th><th></th></tr>
-      ${[...movs].reverse().map(m=>`<tr><td>${esc(m.kind)}</td><td>${esc(m.description||'—')}</td><td>${BRL(m.amount)}</td>
+    ${movs.length?`<table><tr><th>Hora</th><th>Tipo</th><th>Descrição</th><th>Valor</th><th></th></tr>
+      ${[...movs].reverse().map(m=>`<tr><td>${dataBR(m.created_at).slice(11)}</td><td>${rotuloMov(m)}</td><td>${esc(descricaoMov(m))}</td><td>${m.kind==='suprimento'?'+':'−'} ${BRL(m.amount)}</td>
       <td><button class="pequeno vermelho" data-del="${m.id}">🗑</button></td></tr>`).join('')}</table>`:'<p class="vazio">Nenhuma hoje.</p>'}
   </div></div>`;
+  const btnAbrir=$('#cx-abrir');
+  if(btnAbrir)btnAbrir.onclick=()=>{
+    const fundo=parseFloat($('#cx-fundo').value);
+    if(isNaN(fundo)||fundo<0)return alert('Informe o fundo inicial (pode ser 0).');
+    gravar('cash_movements',{id:uid(),created_at:new Date().toISOString(),kind:'suprimento',amount:fundo,
+      description:`${MARCA_ABERTURA} Fundo inicial do dia`,seller:usuario?usuario.email:'local'});
+    renderTudo();alert(`Caixa aberto! 🔓 Fundo inicial: ${BRL(fundo)}`);
+  };
   $('#f-mov').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);
+    if(!estadoCaixaHoje().aberto&&!confirmar('⚠️ O caixa de hoje ainda não foi aberto.\nRegistrar esta movimentação mesmo assim?'))return;
     gravar('cash_movements',{id:uid(),created_at:new Date().toISOString(),kind:f.get('kind'),amount:parseFloat(f.get('amount'))||0,description:f.get('description').trim(),seller:usuario?usuario.email:'local'});
     renderTudo();};
-  $$('#aba-caixa [data-del]').forEach(b=>b.onclick=()=>{if(confirmar('Excluir esta movimentação?')){excluir('cash_movements',b.dataset.del);renderTudo();}});
-  $('#cx-fechar').onclick=()=>{
+  $$('#aba-caixa [data-del]').forEach(b=>b.onclick=()=>{const m=buscar('cash_movements',b.dataset.del);
+    const msg=ehAbertura(m)?'Excluir a ABERTURA do caixa de hoje? O caixa voltará a constar como não aberto e o fundo inicial sairá da conferência.':'Excluir esta movimentação?';
+    if(confirmar(msg)){excluir('cash_movements',b.dataset.del);renderTudo();}});
+  const btnFechar=$('#cx-fechar');
+  if(btnFechar)btnFechar.onclick=()=>{
     const contado=parseFloat($('#cx-contado').value);
     if(isNaN(contado))return alert('Informe o valor contado na gaveta.');
     const fat=vd.reduce((s,v)=>s+ +v.total,0);
-    if(!confirmar(`Fechar o caixa?\nFaturamento: ${BRL(fat)} em ${vd.length} venda(s)\nEsperado na gaveta: ${BRL(esperado)}\nContado: ${BRL(contado)}\nDiferença: ${BRL(contado-esperado)}`))return;
+    if(!confirmar(`Fechar o caixa?
+Faturamento: ${BRL(fat)} em ${vd.length} venda(s)
+Fundo inicial: ${BRL(fundoInicial)}
+Esperado na gaveta: ${BRL(esperado)}
+Contado: ${BRL(contado)}
+Diferença: ${BRL(contado-esperado)}`))return;
     gravar('cash_closings',{id:uid(),created_at:new Date().toISOString(),revenue:fat,sales_count:vd.length,expected_cash:esperado,counted_cash:contado,difference:contado-esperado,seller:usuario?usuario.email:'local'});
-    renderTudo();alert('Caixa fechado com sucesso! Bom descanso. 💜');
+    renderTudo();alert('Caixa fechado com sucesso! 🔒 Amanhã, abra o caixa de novo com o fundo inicial. Bom descanso. 💜');
   };
 }
 
 /* ============ relatórios ============ */
+/* Resumo financeiro do período: vendas (faturado x recebido) +
+   movimentações de caixa (abertura/fundo, suprimento, sangria, despesa).
+   Saldo líquido = recebido das vendas + suprimentos − sangrias − despesas
+   (o fundo inicial é mostrado à parte, não é receita). */
+function resumoFinanceiro(de,ate){
+  const noPeriodo=r=>{const d=dataLocalStr(r.created_at);return d>=de&&d<=ate;};
+  const vs=dados.sales.filter(v=>v.created_at&&noPeriodo(v))
+    .sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
+  const movs=dados.cash_movements.filter(m=>m.created_at&&noPeriodo(m))
+    .sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
+  const soma=(lista,f)=>lista.reduce((s,x)=>s+f(x),0);
+  const faturamento=soma(vs,v=>+v.total||0);
+  const recebido=soma(vs.filter(v=>v.paid),v=>+v.total||0);
+  const fiadoAberto=soma(vs.filter(v=>!v.paid),v=>+v.total||0);
+  const porPagamento=PAGAMENTOS.map(p=>({forma:p,
+    vendido:soma(vs.filter(v=>v.payment_method===p),v=>+v.total||0),
+    recebido:soma(vs.filter(v=>v.payment_method===p&&v.paid),v=>+v.total||0)}))
+    .filter(x=>x.vendido>0);
+  const fundoInicial=soma(movs.filter(ehAbertura),m=>+m.amount||0);
+  const suprimentos=soma(movs.filter(m=>m.kind==='suprimento'&&!ehAbertura(m)),m=>+m.amount||0);
+  const sangrias=soma(movs.filter(m=>m.kind==='sangria'),m=>+m.amount||0);
+  const despesas=soma(movs.filter(m=>m.kind==='despesa'),m=>+m.amount||0);
+  const saidas=sangrias+despesas;
+  const saldoLiquido=recebido+suprimentos-saidas;
+  return{vs,movs,faturamento,recebido,fiadoAberto,porPagamento,fundoInicial,
+    suprimentos,sangrias,despesas,saidas,saldoLiquido,
+    saldoComFundo:saldoLiquido+fundoInicial};
+}
 function renderRelatorios(){
-  $('#aba-relatorios').innerHTML=`<div class="card"><h2>Relatórios</h2>
+  $('#aba-relatorios').innerHTML=`<div class="card"><h2>Relatórios — financeiro do período</h2>
   <div class="linha"><div><label>De</label><input type="date" id="rel-de" value="${hojeStr().slice(0,8)}01"></div>
   <div><label>Até</label><input type="date" id="rel-ate" value="${hojeStr()}"></div>
   <div style="display:flex;align-items:flex-end;gap:8px"><button id="rel-gerar" style="flex:1">Gerar</button><button id="rel-exportar" class="verde" style="flex:1">⬇ Exportar CSV</button><button id="rel-imprimir" class="cinza" style="flex:1">🖨 Imprimir / PDF</button></div></div>
   <div id="rel-resultado" style="margin-top:16px"></div></div>`;
   const gerar=()=>{
     const de=$('#rel-de').value,ate=$('#rel-ate').value;
-    const vs=dados.sales.filter(v=>{const d=v.created_at.slice(0,10);return d>=de&&d<=ate;});
-    const fat=vs.reduce((s,v)=>s+ +v.total,0);
-    const porPag=PAGAMENTOS.map(p=>[p,vs.filter(v=>v.payment_method===p).reduce((s,v)=>s+ +v.total,0)]).filter(x=>x[1]>0);
-    const cont={};vs.forEach(v=>itensVenda(v).forEach(i=>{cont[i.name]=cont[i.name]||{q:0,v:0};cont[i.name].q+=i.qty;cont[i.name].v+=i.price*i.qty;}));
+    const r=resumoFinanceiro(de,ate);
+    const cont={};r.vs.forEach(v=>itensVenda(v).forEach(i=>{cont[i.name]=cont[i.name]||{q:0,v:0};cont[i.name].q+=i.qty;cont[i.name].v+=i.price*i.qty;}));
     const top=Object.entries(cont).sort((a,b)=>b[1].q-a[1].q).slice(0,10);
     $('#rel-resultado').innerHTML=`<div class="cards-dash">
-      <div class="dash"><h3>Faturamento no período</h3><p>${BRL(fat)}</p></div>
-      <div class="dash"><h3>Vendas</h3><p>${vs.length}</p></div>
-      <div class="dash"><h3>Ticket médio</h3><p>${BRL(vs.length?fat/vs.length:0)}</p></div></div>
-      <div class="grade"><div><h2 style="color:var(--roxo)">Por forma de pagamento</h2>
-      ${porPag.length?`<table>${porPag.map(([p,v])=>`<tr><td>${p}</td><td style="text-align:right"><b>${BRL(v)}</b></td></tr>`).join('')}</table>`:'<p class="vazio">Sem vendas no período.</p>'}</div>
+      <div class="dash"><h3>Faturamento no período</h3><p>${BRL(r.faturamento)}</p></div>
+      <div class="dash"><h3>Recebido das vendas</h3><p>${BRL(r.recebido)}</p></div>
+      <div class="dash"><h3>Saídas (sangria + despesa)</h3><p>− ${BRL(r.saidas)}</p></div>
+      <div class="dash"><h3>Saldo líquido do período</h3><p>${BRL(r.saldoLiquido)}</p></div>
+      <div class="dash"><h3>Vendas</h3><p>${r.vs.length}</p></div>
+      <div class="dash"><h3>Ticket médio</h3><p>${BRL(r.vs.length?r.faturamento/r.vs.length:0)}</p></div></div>
+      <div class="grade"><div><h2 style="color:var(--roxo)">Entradas — vendas por forma de pagamento</h2>
+      ${r.porPagamento.length?`<table><tr><th>Forma</th><th>Vendido</th><th>Recebido</th></tr>${r.porPagamento.map(x=>`<tr><td>${x.forma}</td><td style="text-align:right">${BRL(x.vendido)}</td><td style="text-align:right"><b>${BRL(x.recebido)}</b></td></tr>`).join('')}
+      ${r.fiadoAberto?`<tr><td>Fiado em aberto (a receber)</td><td style="text-align:right" colspan="2">${BRL(r.fiadoAberto)}</td></tr>`:''}</table>`:'<p class="vazio">Sem vendas no período.</p>'}
+      <h2 style="color:var(--roxo);margin-top:22px">Movimentações de caixa — resumo</h2>
+      <table>
+      <tr><td>🔓 Fundo inicial (aberturas)</td><td style="text-align:right">${BRL(r.fundoInicial)}</td></tr>
+      <tr><td>⬆️ Suprimentos (entradas)</td><td style="text-align:right">+ ${BRL(r.suprimentos)}</td></tr>
+      <tr><td>⬇️ Sangrias (retiradas)</td><td style="text-align:right">− ${BRL(r.sangrias)}</td></tr>
+      <tr><td>🧾 Despesas</td><td style="text-align:right">− ${BRL(r.despesas)}</td></tr>
+      <tr><td><b>Saldo líquido</b> (recebido + suprimentos − saídas)</td><td style="text-align:right"><b>${BRL(r.saldoLiquido)}</b></td></tr>
+      <tr><td>Saldo com o fundo inicial</td><td style="text-align:right">${BRL(r.saldoComFundo)}</td></tr></table></div>
       <div><h2 style="color:var(--roxo)">Mais vendidos</h2>
-      ${top.length?`<table><tr><th>Item</th><th>Qtd</th><th>Valor</th></tr>${top.map(([n,x])=>`<tr><td>${esc(n)}</td><td>${x.q}</td><td>${BRL(x.v)}</td></tr>`).join('')}</table>`:'<p class="vazio">Sem itens.</p>'}</div></div>`;
+      ${top.length?`<table><tr><th>Item</th><th>Qtd</th><th>Valor</th></tr>${top.map(([n,x])=>`<tr><td>${esc(n)}</td><td>${x.q}</td><td>${BRL(x.v)}</td></tr>`).join('')}</table>`:'<p class="vazio">Sem itens.</p>'}</div></div>
+      <h2 style="color:var(--roxo);margin-top:22px">Movimentações de caixa do período</h2>
+      ${r.movs.length?`<table><tr><th>Data</th><th>Tipo</th><th>Descrição</th><th>Valor</th><th>Quem</th></tr>
+      ${r.movs.map(m=>`<tr><td>${dataBR(m.created_at)}</td><td>${rotuloMov(m)}</td><td>${esc(descricaoMov(m))}</td><td style="text-align:right"><b>${m.kind==='suprimento'?'+':'−'} ${BRL(m.amount)}</b></td><td>${esc(m.seller||'—')}</td></tr>`).join('')}</table>`
+      :'<p class="vazio">Nenhuma movimentação de caixa no período (sangria, suprimento ou despesa registrada na aba 💰 Caixa aparece aqui).</p>'}`;
   };
   $('#rel-gerar').onclick=gerar;
   $('#rel-exportar').onclick=()=>exportarRelatorioCSV($('#rel-de').value,$('#rel-ate').value);
@@ -683,21 +782,38 @@ function baixarArquivo(nome,conteudo,tipo){
   setTimeout(()=>URL.revokeObjectURL(url),4000);
 }
 function exportarRelatorioCSV(de,ate){
-  const vs=dados.sales.filter(v=>v.created_at&&v.created_at.slice(0,10)>=de&&v.created_at.slice(0,10)<=ate)
-    .sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
-  const fat=vs.reduce((s,v)=>s+ +v.total,0);
+  const r=resumoFinanceiro(de,ate),vs=r.vs;
   const linhas=[];
-  linhas.push(['Relatório Papercopy Print']);
+  linhas.push(['Relatório financeiro Papercopy Print']);
   linhas.push(['Período',de.split('-').reverse().join('/'),'a',ate.split('-').reverse().join('/')]);
-  linhas.push(['Faturamento',csvNumero(fat),'Vendas',vs.length,'Ticket médio',csvNumero(vs.length?fat/vs.length:0)]);
+  linhas.push(['Faturamento',csvNumero(r.faturamento),'Recebido das vendas',csvNumero(r.recebido),'Fiado em aberto',csvNumero(r.fiadoAberto),'Vendas',vs.length,'Ticket médio',csvNumero(vs.length?r.faturamento/vs.length:0)]);
   linhas.push([]);
-  linhas.push(['Resumo por forma de pagamento']);
-  PAGAMENTOS.forEach(p=>{const t=vs.filter(v=>v.payment_method===p).reduce((s,v)=>s+ +v.total,0);if(t>0)linhas.push([p,csvNumero(t)]);});
+  linhas.push(['Entradas — vendas por forma de pagamento','Vendido (R$)','Recebido (R$)']);
+  r.porPagamento.forEach(x=>linhas.push([x.forma,csvNumero(x.vendido),csvNumero(x.recebido)]));
+  linhas.push([]);
+  linhas.push(['Movimentações de caixa — resumo','Valor (R$)']);
+  linhas.push(['Fundo inicial (aberturas)',csvNumero(r.fundoInicial)]);
+  linhas.push(['Suprimentos (entradas)','+'+csvNumero(r.suprimentos)]);
+  linhas.push(['Sangrias (retiradas)','-'+csvNumero(r.sangrias)]);
+  linhas.push(['Despesas','-'+csvNumero(r.despesas)]);
+  linhas.push(['Saldo líquido (recebido + suprimentos - saídas)',csvNumero(r.saldoLiquido)]);
+  linhas.push(['Saldo com o fundo inicial',csvNumero(r.saldoComFundo)]);
+  linhas.push([]);
+  linhas.push(['Movimentações de caixa do período']);
+  linhas.push(['Data','Hora','Tipo','Descrição','Valor (R$)','Quem']);
+  r.movs.forEach(m=>{
+    const d=new Date(m.created_at);
+    linhas.push([d.toLocaleDateString('pt-BR'),d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),
+      rotuloMov(m).replace(/^[^\wÀ-ÿ]+/,'').trim(),descricaoMov(m),
+      (m.kind==='suprimento'?'+':'-')+csvNumero(m.amount),m.seller||'']);
+  });
+  if(!r.movs.length)linhas.push(['Sem movimentações de caixa no período selecionado']);
   linhas.push([]);
   linhas.push(['Mais vendidos','Quantidade','Valor (R$)']);
   const cont={};vs.forEach(v=>itensVenda(v).forEach(i=>{cont[i.name]=cont[i.name]||{q:0,v:0};cont[i.name].q+=+i.qty||0;cont[i.name].v+=(+i.price||0)*(+i.qty||0);}));
   Object.entries(cont).sort((a,b)=>b[1].q-a[1].q).forEach(([n,x])=>linhas.push([n,x.q,csvNumero(x.v)]));
   linhas.push([]);
+  linhas.push(['Vendas do período']);
   linhas.push(['Data','Hora','Cliente','Pagamento','Pago','Itens','Subtotal (R$)','Desconto (R$)','Total (R$)','Vendedor']);
   vs.forEach(v=>{
     const d=new Date(v.created_at);
@@ -1175,6 +1291,7 @@ function abrirPagamentoPedido(tipo,id){
     if(total<0)return alert('Total inválido.');
     if(forma==='Dinheiro'&&rec<total)return alert('Valor recebido menor que o total!');
     if(forma==='Fiado'&&!atual.client_id&&!atual.client_name&&!confirmar('Fiado sem cliente identificado. Continuar mesmo assim?'))return;
+    if(!avisarCaixaNaoAberto())return;
     const venda={id:uid(),created_at:new Date().toISOString(),client_id:atual.client_id||null,
       client_name:atual.client_name||null,
       items:[{item_id:null,name:descricao,price:Math.round(valorBase*100)/100,qty:1}],
