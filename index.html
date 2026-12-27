@@ -171,7 +171,12 @@ table{width:100%;border-collapse:collapse;font-size:.92rem}th,td{padding:8px 6px
 .notinha .obrigado{text-align:center;font-weight:700;margin-top:2mm}
 .notinha .corte{margin-top:4mm;text-align:center;font-size:.8em}
 .notinha .espaco-corte{height:12mm}
-@media print{body *{visibility:hidden}#area-recibo,#area-recibo *{visibility:visible}#area-recibo{position:absolute;inset:0}body.imprimindo-notinha #area-recibo,body.imprimindo-notinha #area-recibo *{visibility:hidden}body.imprimindo-notinha #area-notinha{display:block;visibility:visible;position:absolute;top:0;left:0;right:0}body.imprimindo-notinha #area-notinha *{visibility:visible}body.imprimindo-relatorio #aba-relatorios,body.imprimindo-relatorio #aba-relatorios *{visibility:visible}body.imprimindo-relatorio #aba-relatorios{position:absolute;inset:0;background:#fff}body.imprimindo-relatorio #aba-relatorios button,body.imprimindo-relatorio #aba-relatorios input{display:none!important}body.imprimindo-orcamento #area-orcamento,body.imprimindo-orcamento #area-orcamento *{visibility:visible}body.imprimindo-orcamento #area-orcamento{position:absolute;inset:0;background:#fff;padding:24px}}
+/* documento empresarial do relatorio (folha branca, nao a tela do sistema) */
+#area-relatorio-doc{display:none}
+.doc-relatorio{background:#fff;color:#241430;border-radius:12px;padding:28px;box-shadow:0 2px 14px rgba(30,10,45,.12)}
+nav #btn-zerar-banco{color:#ffb3c2}
+@media(max-width:820px){nav #btn-zerar-banco{background:#fde8ee;color:#c62828}}
+@media print{body *{visibility:hidden}#area-recibo,#area-recibo *{visibility:visible}#area-recibo{position:absolute;inset:0}body.imprimindo-notinha #area-recibo,body.imprimindo-notinha #area-recibo *{visibility:hidden}body.imprimindo-notinha #area-notinha{display:block;visibility:visible;position:absolute;top:0;left:0;right:0}body.imprimindo-notinha #area-notinha *{visibility:visible}body.imprimindo-relatorio #area-relatorio-doc{display:block!important;visibility:visible;position:absolute;top:0;left:0;width:100%;background:#fff}body.imprimindo-relatorio #area-relatorio-doc *{visibility:visible}body.imprimindo-relatorio .doc-relatorio{box-shadow:none;border-radius:0;padding:0}body.imprimindo-orcamento #area-orcamento,body.imprimindo-orcamento #area-orcamento *{visibility:visible}body.imprimindo-orcamento #area-orcamento{position:absolute;inset:0;background:#fff;padding:24px}}
 </style>
 </head>
 <body>
@@ -235,7 +240,8 @@ table{width:100%;border-collapse:collapse;font-size:.92rem}th,td{padding:8px 6px
   <button data-aba="vendas">🧾 Vendas</button>
   <button data-aba="caixa">💰 Caixa</button>
   <button data-aba="relatorios">📈 Relatórios</button>
-  <div class="versao">Atualização 27/12/2026 · 18h13<br>Logo expandida + Dashboard (gráfico 7/14/30 dias) + QR Code Pix</div>
+  <button type="button" id="btn-zerar-banco">🗑️ Zerar banco de dados</button>
+  <div class="versao">Atualização 27/12/2026 · 18h20<br>Zerar banco + Relatório empresarial por datas</div>
 </nav>
 <main>
   <section id="aba-dashboard"></section>
@@ -251,6 +257,7 @@ table{width:100%;border-collapse:collapse;font-size:.92rem}th,td{padding:8px 6px
 </div>
 
 <div id="modal-raiz"></div>
+<div id="area-relatorio-doc"></div>
 <script>
 /* Gerador de QR Code embutido (qrcodegen, licença MIT, Project Nayuki) */
 // src/third-party/qrcodegen/index.ts
@@ -1083,6 +1090,7 @@ async function sincronizar(manual=false){
 window.addEventListener('online',()=>{atualizarStatus();sincronizar();});
 window.addEventListener('offline',atualizarStatus);
 $('#btn-sync').onclick=()=>sincronizar(true);
+$('#btn-zerar-banco').onclick=abrirZerarBanco;
 
 /* ============ catálogo completo pré-cadastrado (preços médios Juazeiro/BA, editáveis) ============ */
 const CATALOGO_COMPLETO=[["Xerox / Cópia P&B (página)", "servico", 0.75, 0.2], ["Cópia colorida (página)", "servico", 2.0, 0.7], ["Impressão P&B A4 (página)", "servico", 1.5, 0.35], ["Impressão colorida A4 (página)", "servico", 3.0, 1.1], ["Impressão A3 P&B", "servico", 3.0, 0.8], ["Impressão A3 colorida", "servico", 6.0, 2.4], ["Digitalização de documento (página)", "servico", 2.0, 0.3], ["Encadernação espiral até 100 folhas", "servico", 12.0, 3.5], ["Encadernação espiral 100 a 300 folhas", "servico", 18.0, 5.5], ["Plastificação A4", "servico", 6.0, 1.8], ["Plastificação RG/CPF/crachá", "servico", 4.0, 1.0], ["Foto 3x4 (jogo com 8)", "servico", 15.0, 3.0], ["Foto 10x15", "servico", 8.0, 2.5], ["Currículo (digitação e impressão)", "servico", 15.0, 2.0], ["2ª via de boleto / conta", "servico", 5.0, 0.5], ["Agendamento / serviço online", "servico", 15.0, 1.0], ["Arte para cartão de visita", "servico", 30.0, 5.0], ["Arte para banner / convite", "servico", 40.0, 5.0], ["Digitação (página)", "servico", 8.0, 1.0], ["Formatação de trabalho ABNT", "servico", 50.0, 5.0], ["Espiral para encadernação 9mm (un)", "produto", 2.0, 0.6], ["Espiral para encadernação 14mm (un)", "produto", 2.5, 0.9], ["Espiral para encadernação 20mm (un)", "produto", 3.5, 1.4], ["Espiral para encadernação 29mm (un)", "produto", 5.0, 2.2], ["Capa PVC transparente A4 (un)", "produto", 1.5, 0.5], ["Contracapa PVC A4 (un)", "produto", 1.2, 0.4], ["Folha sulfite A4 (un)", "produto", 0.3, 0.08], ["Resma papel sulfite A4 500fl", "produto", 38.0, 27.0], ["Folha sulfite colorida A4 (un)", "produto", 0.5, 0.15], ["Cartolina 48x66 (folha)", "produto", 2.5, 1.2], ["Papel cartão A4 (folha)", "produto", 1.5, 0.6], ["Papel fotográfico A4 230g (folha)", "produto", 3.5, 1.5], ["Papel couchê A4 (folha)", "produto", 2.0, 0.8], ["Papel adesivo A4 (folha)", "produto", 5.0, 2.0], ["Papel vergê A4 (folha)", "produto", 1.5, 0.6], ["Papel opaline A4 (folha)", "produto", 2.0, 0.9], ["Papel kraft 66x96 (folha)", "produto", 2.0, 0.9], ["Papel crepom (folha)", "produto", 2.5, 1.2], ["Papel de seda (folha)", "produto", 1.5, 0.7], ["Papel laminado (folha)", "produto", 3.5, 1.8], ["Papel camurça (folha)", "produto", 3.0, 1.5], ["EVA 40x60 (folha)", "produto", 3.5, 1.8], ["EVA com glitter 40x60 (folha)", "produto", 5.0, 2.8], ["TNT (metro)", "produto", 6.0, 3.0], ["Isopor 20mm 50x100 (placa)", "produto", 8.0, 4.5], ["Papel contact transparente (metro)", "produto", 12.0, 6.0], ["Caderno universitário 96 folhas", "produto", 15.0, 8.0], ["Caderno brochura 96 folhas", "produto", 12.0, 6.5], ["Caderno de desenho", "produto", 14.0, 7.5], ["Bloco de notas adesivas (post-it)", "produto", 6.0, 3.0], ["Caneta esferográfica (un)", "produto", 2.5, 1.0], ["Caneta gel (un)", "produto", 5.0, 2.5], ["Lápis grafite (un)", "produto", 2.0, 0.8], ["Lápis de cor 12 cores (caixa)", "produto", 12.0, 6.0], ["Borracha (un)", "produto", 2.0, 0.8], ["Apontador (un)", "produto", 2.5, 1.0], ["Régua 30cm", "produto", 4.0, 1.8], ["Tesoura escolar", "produto", 8.0, 4.0], ["Cola branca 90g", "produto", 6.0, 3.0], ["Cola bastão 21g", "produto", 7.0, 3.5], ["Cola quente bastão (un)", "produto", 2.0, 0.8], ["Fita adesiva durex (rolo)", "produto", 5.0, 2.5], ["Fita crepe (rolo)", "produto", 7.0, 3.5], ["Grampeador pequeno", "produto", 15.0, 8.0], ["Grampo 26/6 (caixa)", "produto", 6.0, 3.0], ["Clipe nº2 (caixa)", "produto", 5.0, 2.5], ["Pasta aba elástico plástica", "produto", 6.0, 3.0], ["Pasta AZ lombo largo", "produto", 18.0, 10.0], ["Pasta catálogo 50 plásticos", "produto", 25.0, 14.0], ["Envelope ofício (un)", "produto", 1.0, 0.4], ["Envelope A4 kraft (un)", "produto", 2.0, 0.9], ["Etiqueta adesiva A4 (folha)", "produto", 3.0, 1.2], ["Marcador permanente (un)", "produto", 6.0, 3.0], ["Marca-texto (un)", "produto", 5.0, 2.5], ["Corretivo líquido", "produto", 6.0, 3.0], ["Giz de cera 12 cores", "produto", 8.0, 4.0], ["Tinta guache 6 cores", "produto", 12.0, 6.5], ["Pincel escolar (un)", "produto", 4.0, 1.8], ["Massinha de modelar 12 cores", "produto", 10.0, 5.5], ["Palito de picolé (pacote 100)", "produto", 8.0, 4.0], ["Barbante (rolo)", "produto", 8.0, 4.5], ["Fita de cetim (metro)", "produto", 2.0, 0.8], ["Cartão de visita (cento)", "produto", 45.0, 18.0], ["Adesivos personalizados (folha A4)", "produto", 20.0, 7.0], ["Caderno personalizado", "produto", 35.0, 16.0], ["Caneca personalizada", "produto", 35.0, 16.0], ["Camiseta personalizada", "produto", 45.0, 22.0], ["Chaveiro personalizado", "produto", 12.0, 5.0], ["Topo de bolo personalizado", "produto", 25.0, 9.0], ["Caixinha personalizada (un)", "produto", 6.0, 2.5], ["Convite personalizado (un)", "produto", 5.0, 1.8], ["Lembrancinha personalizada (un)", "produto", 8.0, 3.5]];
@@ -1092,14 +1100,16 @@ function semearCatalogoCompleto(){
   // existe (ids determinísticos), não mexe em nada — assim preços editados
   // pela loja nunca voltam ao valor médio e item excluído não ressuscita
   // a cada login/aparelho novo.
+  if(localStorage.getItem('papercopy_catalogo_zerado')==='1')return 0;
   const idsSemeados=new Set(CATALOGO_COMPLETO.map(([name])=>idDeterministico(name)));
-  if(dados.items.some(i=>idsSemeados.has(i.id)))return 0;
+  if(dados.items.some(i=>idsSemeados.has(i.id))){localStorage.setItem('papercopy_catalogo_zerado','1');return 0;}
   const existentes=new Set(dados.items.map(i=>i.name.toLowerCase()));
   let novos=0;
   CATALOGO_COMPLETO.forEach(([name,kind,price,cost])=>{
     if(existentes.has(name.toLowerCase()))return;
     gravar('items',{id:idDeterministico(name),name,kind,price,cost,stock:null,min_stock:null,active:true,created_at:new Date().toISOString()});novos++;
   });
+  if(novos>0)localStorage.setItem('papercopy_catalogo_zerado','1');
   return novos;
 }
 
@@ -1683,13 +1693,26 @@ function resumoFinanceiro(de,ate){
     saldoComFundo:saldoLiquido+fundoInicial};
 }
 function renderRelatorios(){
-  $('#aba-relatorios').innerHTML=`<div class="card"><h2>Relatórios — financeiro do período</h2>
-  <div class="linha"><div><label>De</label><input type="date" id="rel-de" value="${hojeStr().slice(0,8)}01"></div>
-  <div><label>Até</label><input type="date" id="rel-ate" value="${hojeStr()}"></div>
-  <div style="display:flex;align-items:flex-end;gap:8px"><button id="rel-gerar" style="flex:1">Gerar</button><button id="rel-exportar" class="verde" style="flex:1">⬇ Exportar CSV</button><button id="rel-imprimir" class="cinza" style="flex:1">🖨 Imprimir / PDF</button></div></div>
+  $('#aba-relatorios').innerHTML=`<div class="card"><h2>📅 Relatórios — financeiro do período</h2>
+  <div class="periodo" style="margin:0 0 12px">
+    <button type="button" data-rel-atalho="hoje">Hoje</button>
+    <button type="button" data-rel-atalho="7d">7 dias</button>
+    <button type="button" data-rel-atalho="30d">30 dias</button>
+    <button type="button" data-rel-atalho="mes" class="ativo">Este mês</button>
+  </div>
+  <div class="linha"><div><label>📅 De</label><input type="date" id="rel-de" value="${hojeStr().slice(0,8)}01"></div>
+  <div><label>📅 Até</label><input type="date" id="rel-ate" value="${hojeStr()}"></div>
+  <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap"><button id="rel-gerar" style="flex:1">Gerar</button><button id="rel-exportar" class="verde" style="flex:1">⬇ Exportar CSV</button></div></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center">
+    <button id="rel-imprimir">🖨 Imprimir relatório</button>
+    <button id="rel-documento" class="cinza">⬇ Baixar documento</button>
+    <span style="color:var(--mut);font-size:.9rem">Sai como documento da empresa, não como tela do sistema. Período: <b id="rel-periodo"></b></span>
+  </div>
   <div id="rel-resultado" style="margin-top:16px"></div></div>`;
   const gerar=()=>{
-    const de=$('#rel-de').value,ate=$('#rel-ate').value;
+    let de=$('#rel-de').value,ate=$('#rel-ate').value;
+    if(de&&ate&&de>ate){[de,ate]=[ate,de];$('#rel-de').value=de;$('#rel-ate').value=ate;}
+    const rot=$('#rel-periodo');if(rot)rot.textContent=de&&ate?dataKeyBR(de)+' a '+dataKeyBR(ate):'—';
     const r=resumoFinanceiro(de,ate);
     const cont={};r.vs.forEach(v=>itensVenda(v).forEach(i=>{cont[i.name]=cont[i.name]||{q:0,v:0};cont[i.name].q+=i.qty;cont[i.name].v+=i.price*i.qty;}));
     const top=Object.entries(cont).sort((a,b)=>b[1].q-a[1].q).slice(0,10);
@@ -1719,8 +1742,19 @@ function renderRelatorios(){
       :'<p class="vazio">Nenhuma movimentação de caixa no período (sangria, suprimento ou despesa registrada na aba 💰 Caixa aparece aqui).</p>'}`;
   };
   $('#rel-gerar').onclick=gerar;
+  $('#rel-de').onchange=gerar;$('#rel-ate').onchange=gerar;
+  $$('[data-rel-atalho]').forEach(b=>b.onclick=()=>{
+    $$('[data-rel-atalho]').forEach(x=>x.classList.toggle('ativo',x===b));
+    const hoje=new Date(),iso=d=>d.toLocaleDateString('en-CA');
+    let de=hojeStr();
+    if(b.dataset.relAtalho==='7d'){const d=new Date(hoje);d.setDate(d.getDate()-6);de=iso(d);}
+    if(b.dataset.relAtalho==='30d'){const d=new Date(hoje);d.setDate(d.getDate()-29);de=iso(d);}
+    if(b.dataset.relAtalho==='mes')de=hojeStr().slice(0,8)+'01';
+    $('#rel-de').value=de;$('#rel-ate').value=hojeStr();gerar();
+  });
   $('#rel-exportar').onclick=()=>exportarRelatorioCSV($('#rel-de').value,$('#rel-ate').value);
-  $('#rel-imprimir').onclick=()=>{gerar();document.body.classList.add('imprimindo-relatorio');window.print();setTimeout(()=>document.body.classList.remove('imprimindo-relatorio'),500);};
+  $('#rel-imprimir').onclick=()=>abrirDocumentoRelatorio($('#rel-de').value,$('#rel-ate').value);
+  $('#rel-documento').onclick=()=>baixarDocumentoRelatorio($('#rel-de').value,$('#rel-ate').value);
   gerar();
 }
 const csvCelula=v=>{const t=String(v??'');return /[";\n\r]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;};
@@ -1732,6 +1766,151 @@ function baixarArquivo(nome,conteudo,tipo){
   document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),4000);
 }
+
+/* ===== documento empresarial do relatório =====
+   Folha estruturada da empresa (cabeçalho, período, tabelas, responsável),
+   nunca a tela do sistema. Mesmo conteúdo na pré-visualização, na
+   impressão/PDF e no arquivo baixado. */
+const dataKeyBR=k=>String(k||'').split('-').reverse().join('/');
+function documentoRelatorioHTML(de,ate){
+  if(de&&ate&&de>ate)[de,ate]=[ate,de];
+  const r=resumoFinanceiro(de,ate);
+  const emitido=new Date().toLocaleString('pt-BR');
+  const logo=document.querySelector('header img')?.src||'';
+  const cont={};r.vs.forEach(v=>itensVenda(v).forEach(i=>{cont[i.name]=cont[i.name]||{q:0,v:0};cont[i.name].q+=+i.qty||0;cont[i.name].v+=(+i.price||0)*(+i.qty||0);}));
+  const top=Object.entries(cont).sort((a,b)=>b[1].v-a[1].v).slice(0,15);
+  const porDia={};r.vs.forEach(v=>{const d=dataLocalStr(v.created_at);porDia[d]=porDia[d]||{n:0,t:0};porDia[d].n++;porDia[d].t+=+v.total||0;});
+  const td=(c,i,b)=>`<td style="padding:6px 8px;border-bottom:1px solid #e5e0ee;${i>0?'text-align:right;':''}${b?'font-weight:700;':''}">${esc(c)}</td>`;
+  const tabela=(titulo,cab,linhas)=>`
+    <h2 style="font-size:15px;margin:22px 0 8px;color:#57148a">${esc(titulo)}</h2>
+    <table style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead><tr>${cab.map((h,i)=>`<th style="padding:6px 8px;background:#f3ecf8;border-bottom:2px solid #57148a;${i>0?'text-align:right':'text-align:left'}">${esc(h)}</th>`).join('')}</tr></thead>
+      <tbody>${linhas.length?linhas.map(l=>`<tr>${l.celulas.map((c,i)=>td(c,i,l.forte)).join('')}</tr>`).join(''):`<tr>${td('Sem registros no período.',0)}</tr>`}</tbody>
+    </table>`;
+  return `<div class="doc-relatorio" style="font-family:Arial,Helvetica,sans-serif;color:#241430">
+    <div style="display:flex;align-items:center;gap:14px;border-bottom:4px solid #57148a;padding-bottom:14px">
+      ${logo?`<img src="${logo}" alt="Logo da Papercopy Print" style="width:64px;height:64px;border-radius:50%;object-fit:cover">`:''}
+      <div>
+        <div style="font-size:26px;font-weight:800;letter-spacing:1px">PAPERCOPY <span style="color:#e91e63">PRINT</span></div>
+        <div style="color:#6f6480;font-size:13px">Gráfica Rápida &amp; Papelaria Personalizada</div>
+      </div>
+    </div>
+    <h1 style="font-size:20px;margin:20px 0 4px">Relatório financeiro</h1>
+    <p style="color:#6f6480;font-size:13px;margin:0">Período: <b style="color:#241430">${dataKeyBR(de)} a ${dataKeyBR(ate)}</b> · Emitido em ${emitido}</p>
+    ${tabela('Resumo do período',['Indicador','Valor'],[
+      {celulas:['Faturamento',BRL(r.faturamento)],forte:true},
+      {celulas:['Recebido das vendas',BRL(r.recebido)]},
+      {celulas:['Fiado em aberto no período',BRL(r.fiadoAberto)]},
+      {celulas:['Vendas realizadas',String(r.vs.length)]},
+      {celulas:['Ticket médio',BRL(r.vs.length?r.faturamento/r.vs.length:0)]},
+      {celulas:['Saídas (sangrias + despesas)','− '+BRL(r.saidas)]},
+      {celulas:['Saldo líquido do período',BRL(r.saldoLiquido)],forte:true},
+    ])}
+    ${tabela('Por forma de pagamento',['Forma','Vendido','Recebido'],
+      r.porPagamento.map(x=>({celulas:[x.forma,BRL(x.vendido),BRL(x.recebido)]})))}
+    ${tabela('Caixa no período',['Movimentação','Valor'],[
+      {celulas:['Fundo inicial (aberturas)',BRL(r.fundoInicial)]},
+      {celulas:['Suprimentos','+ '+BRL(r.suprimentos)]},
+      {celulas:['Sangrias','− '+BRL(r.sangrias)]},
+      {celulas:['Despesas','− '+BRL(r.despesas)]},
+      {celulas:['Saldo líquido (recebido + suprimentos − saídas)',BRL(r.saldoLiquido)],forte:true},
+      {celulas:['Saldo com o fundo inicial',BRL(r.saldoComFundo)]},
+    ])}
+    ${tabela('Mais vendidos no período',['Item/serviço','Quantidade','Total'],
+      top.map(([n,x],i)=>({celulas:[(i+1)+'º '+n,x.q+' un.',BRL(x.v)]})))}
+    ${tabela('Movimentações de caixa do período',['Data','Tipo','Descrição','Valor','Quem'],
+      r.movs.map(m=>({celulas:[dataBR(m.created_at),rotuloMov(m).replace(/^[^A-Za-zÀ-ÿ]+/,'').trim(),descricaoMov(m),(m.kind==='suprimento'?'+ ':'− ')+BRL(m.amount),m.seller||'—']})))}
+    ${tabela('Faturamento por dia',['Data','Vendas','Faturamento'],
+      Object.entries(porDia).sort((a,b)=>a[0].localeCompare(b[0])).map(([d,x])=>({celulas:[dataKeyBR(d),String(x.n),BRL(x.t)]})))}
+    <p style="margin-top:36px;font-size:13px">Responsável: ________________________________________</p>
+    <p style="margin-top:24px;border-top:1px solid #e5e0ee;padding-top:10px;color:#6f6480;font-size:11px">
+      Papercopy Print · Gráfica Rápida &amp; Papelaria Personalizada · Documento gerado pelo sistema de gestão em ${emitido}.</p>
+  </div>`;
+}
+function imprimirDocumentoRelatorio(de,ate){
+  $('#area-relatorio-doc').innerHTML=documentoRelatorioHTML(de,ate);
+  document.body.classList.add('imprimindo-relatorio');
+  window.print();
+  setTimeout(()=>{document.body.classList.remove('imprimindo-relatorio');$('#area-relatorio-doc').innerHTML='';},600);
+}
+function baixarDocumentoRelatorio(de,ate){
+  if(de&&ate&&de>ate)[de,ate]=[ate,de];
+  const html='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">'
+    +'<title>Relatório financeiro — Papercopy Print</title></head>'
+    +'<body style="max-width:820px;margin:32px auto;padding:0 20px;background:#fff">'
+    +documentoRelatorioHTML(de,ate)+'</body></html>';
+  baixarArquivo(`relatorio-papercopy-${de}-a-${ate}.html`,html,'text/html;charset=utf-8');
+  alert('Documento baixado. Abra o arquivo para imprimir ou salvar em PDF.');
+}
+function abrirDocumentoRelatorio(de,ate){
+  abrirModal(`<h2>Documento do relatório</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px">
+      <button type="button" id="doc-imprimir">🖨 Imprimir / PDF</button>
+      <button type="button" id="doc-baixar" class="cinza">⬇ Baixar documento</button>
+      <button type="button" class="cinza" onclick="fecharModal()">Fechar</button>
+    </div>
+    ${documentoRelatorioHTML(de,ate)}`);
+  $('.modal').classList.add('largo');
+  $('#doc-imprimir').onclick=()=>imprimirDocumentoRelatorio(de,ate);
+  $('#doc-baixar').onclick=()=>baixarDocumentoRelatorio(de,ate);
+}
+
+/* ===== zerar banco de dados =====
+   Apaga vendas, orçamentos, pedidos, clientes, catálogo, movimentações e
+   fechamentos (nuvem + aparelho), com backup JSON antes e confirmação
+   digitada. O catálogo pré-cadastrado não volta sozinho depois. */
+function baixarBackupBanco(){
+  baixarArquivo('backup-papercopy-'+hojeStr()+'.json',
+    JSON.stringify({exportado_em:new Date().toISOString(),dados},null,2),
+    'application/json;charset=utf-8');
+}
+function abrirZerarBanco(){
+  const total=TABELAS.reduce((s,t)=>s+dados[t].length,0);
+  abrirModal(`<h2>🗑️ Zerar banco de dados</h2>
+    <p>Isso apaga <b>tudo</b>: ${dados.sales.length} venda(s), ${dados.quotes.length} orçamento(s),
+    ${dados.orders.length} pedido(s), ${dados.clients.length} cliente(s), ${dados.items.length} item(ns) do catálogo,
+    ${dados.cash_movements.length} movimentação(ões) e ${dados.cash_closings.length} fechamento(s) de caixa
+    — <b>${total} registro(s)</b> no total, na nuvem e neste aparelho. <b>Não tem desfazer.</b></p>
+    <p>Antes de apagar, um <b>backup em arquivo</b> é baixado automaticamente.</p>
+    <button type="button" class="cinza" id="zerar-backup">⬇ Baixar backup agora</button>
+    <label style="margin-top:14px">Para confirmar, digite ZERAR</label>
+    <input id="zerar-confirmacao" placeholder="ZERAR" autocomplete="off" autocapitalize="characters">
+    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+      <button type="button" id="zerar-confirmar" class="vermelho" disabled style="opacity:.5">Zerar tudo</button>
+      <button type="button" class="cinza" onclick="fecharModal()">Cancelar</button>
+    </div>
+    <div id="zerar-aviso" style="margin-top:10px"></div>`);
+  const inp=$('#zerar-confirmacao'),btn=$('#zerar-confirmar');
+  $('#zerar-backup').onclick=baixarBackupBanco;
+  inp.oninput=()=>{const ok=inp.value.trim().toUpperCase()==='ZERAR';btn.disabled=!ok;btn.style.opacity=ok?'1':'.5';};
+  btn.onclick=()=>zerarBanco(btn);
+}
+async function zerarBanco(btn){
+  const aviso=$('#zerar-aviso');
+  btn.disabled=true;btn.textContent='Zerando…';
+  baixarBackupBanco();
+  try{
+    if(!modoLocal&&sb&&usuario){
+      if(!navigator.onLine)throw new Error('Sem internet: conecte para zerar também a nuvem, senão os dados voltam na sincronização.');
+      const ordem=['sales','quotes','orders','cash_movements','cash_closings','clients','items'];
+      for(const t of ordem){
+        const{error}=await sb.from(t).delete().not('id','is',null);
+        if(error)throw new Error('Falha ao apagar '+t+': '+(error.message||error));
+      }
+    }
+    TABELAS.forEach(t=>dados[t]=[]);
+    fila=[];carrinho=[];
+    localStorage.setItem('papercopy_catalogo_zerado','1');
+    salvarLocal();fecharModal();renderTudo();
+    alert('Banco de dados zerado. O sistema está vazio, pronto para começar do zero. O backup foi baixado neste aparelho.');
+  }catch(e){
+    console.error(e);
+    if(aviso)aviso.innerHTML='<div class="aviso erro">'+esc(e.message||e)+'</div>';
+    btn.disabled=false;btn.textContent='Zerar tudo';
+    sincronizar();
+  }
+}
+
 function exportarRelatorioCSV(de,ate){
   const r=resumoFinanceiro(de,ate),vs=r.vs;
   const linhas=[];
