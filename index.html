@@ -234,7 +234,7 @@ nav #btn-zerar-banco{color:#ffb3c2}
   <button data-aba="caixa">💰 Caixa</button>
   <button data-aba="relatorios">📈 Relatórios</button>
   <button type="button" id="btn-zerar-banco">🗑️ Zerar banco de dados</button>
-  <div class="versao">Atualização 27/12/2026 · 19h55<br>Zerar verificado no banco · preserva catálogo e clientes</div>
+  <div class="versao">Atualização 27/12/2026 · 20h15<br>Zerar apaga e confere na nuvem · preserva catálogo e clientes</div>
 </nav>
 <main>
   <section id="aba-dashboard"></section>
@@ -1030,7 +1030,22 @@ TABELAS.forEach(t=>{if(!Array.isArray(dados[t]))dados[t]=[];});
 let fila=JSON.parse(localStorage.getItem(LS.fila)||'[]');
 let sb=null, usuario=null, modoLocal=localStorage.getItem(LS.local)==='1';
 const salvarLocal=()=>{localStorage.setItem(LS.dados,JSON.stringify(dados));localStorage.setItem(LS.fila,JSON.stringify(fila));atualizarStatus();};
-function enfileirar(tabela,op,registro){fila.push({tabela,op,registro,id:registro.id});salvarLocal();sincronizar();}
+function enfileirar(tabela,op,registro){fila.push({tabela,op,registro,id:registro.id,ts:Date.now()});salvarLocal();sincronizar();}
+const TABELAS_MOVIMENTO=['sales','quotes','orders','cash_movements','cash_closings'];
+/* Marca do último zerar neste aparelho: pendência de movimento anterior
+   a ela é resíduo de aba/aparelho antigo e NÃO pode ser reenviada,
+   senão as vendas apagadas ressuscitam na sincronização. */
+function descartarPendenciasAnterioresAoZerar(){
+  const zeradoEm=+localStorage.getItem('papercopy_zerado_em')||0;
+  if(!zeradoEm)return;
+  const antes=fila.length;
+  fila=fila.filter(f=>{
+    if(!TABELAS_MOVIMENTO.includes(f.tabela)||f.op!=='upsert')return true;
+    const ts=f.ts||Date.parse(f.registro&&(f.registro.updated_at||f.registro.created_at)||'')||0;
+    return ts>zeradoEm;
+  });
+  if(fila.length!==antes)salvarLocal();
+}
 function gravar(tabela,registro){ // cria ou atualiza (local + fila)
   const i=dados[tabela].findIndex(r=>r.id===registro.id);
   registro.updated_at=new Date().toISOString();
@@ -1053,6 +1068,7 @@ async function sincronizar(manual=false){
   atualizarStatus();
   if(zerandoBanco)return;
   if(modoLocal||!sb||!usuario||sincronizando||!navigator.onLine){if(manual&&!navigator.onLine)alert('Sem conexão agora. Suas alterações estão salvas neste aparelho e serão enviadas quando a internet voltar.');return;}
+  descartarPendenciasAnterioresAoZerar();
   sincronizando=true;
   try{
     let semeou=false;
@@ -1081,6 +1097,31 @@ async function sincronizar(manual=false){
   }catch(e){console.error(e);if(manual)alert('Não foi possível sincronizar agora ('+(e.message||e)+'). Nada se perdeu: está tudo salvo neste aparelho.');}
   sincronizando=false;atualizarStatus();
 }
+/* Várias abas abertas guardam cópias antigas na memória: sem isto, uma
+   aba antiga sobrescreve o aparelho e reenvia o movimento já zerado. */
+try{
+  const canalZerar=new BroadcastChannel('papercopy-zerar');
+  canalZerar.onmessage=e=>{
+    if(!e.data||e.data.tipo!=='zerou')return;
+    localStorage.setItem('papercopy_zerado_em',String(e.data.em||Date.now()));
+    TABELAS_MOVIMENTO.forEach(t=>dados[t]=[]);
+    fila=fila.filter(f=>f.tabela==='items'||f.tabela==='clients');
+    carrinho=[];salvarLocal();renderTudo();sincronizar();
+  };
+  window.__canalZerar=canalZerar;
+}catch(e){/* navegador sem BroadcastChannel: vale o evento storage */}
+window.addEventListener('storage',e=>{
+  if(zerandoBanco||sincronizando)return;
+  if(e.key===LS.dados||e.key===LS.fila){
+    try{
+      if(e.key===LS.dados&&e.newValue)dados=JSON.parse(e.newValue);
+      if(e.key===LS.fila&&e.newValue)fila=JSON.parse(e.newValue);
+      TABELAS.forEach(t=>{if(!Array.isArray(dados[t]))dados[t]=[];});
+      descartarPendenciasAnterioresAoZerar();
+      renderTudo();
+    }catch(err){console.error(err);}
+  }
+});
 window.addEventListener('online',()=>{atualizarStatus();sincronizar();});
 window.addEventListener('offline',atualizarStatus);
 $('#btn-sync').onclick=()=>sincronizar(true);
@@ -1877,6 +1918,20 @@ function abrirZerarBanco(){
   inp.oninput=()=>{const ok=inp.value.trim().toUpperCase()==='ZERAR';btn.disabled=!ok;btn.style.opacity=ok?'1':'.5';};
   btn.onclick=()=>zerarBanco(btn);
 }
+const SQL_PERMISSOES_ZERAR=[
+  'alter table public.sales enable row level security;',
+  'alter table public.quotes enable row level security;',
+  'alter table public.orders enable row level security;',
+  'alter table public.cash_movements enable row level security;',
+  'alter table public.cash_closings enable row level security;',
+  'alter table public.items enable row level security;',
+  'alter table public.clients enable row level security;',
+  'do $$ declare t text; begin',
+  "  foreach t in array array['items','clients','sales','quotes','orders','cash_movements','cash_closings'] loop",
+  "    execute format('drop policy if exists \"equipe logada acessa tudo\" on public.%I', t);",
+  "    execute format('create policy \"equipe logada acessa tudo\" on public.%I for all to authenticated using (true) with check (true)', t);",
+  '  end loop; end $$;'
+].join('\n');
 async function zerarBanco(btn){
   const aviso=$('#zerar-aviso');
   btn.disabled=true;btn.textContent='Zerando…';
@@ -1885,8 +1940,9 @@ async function zerarBanco(btn){
   try{
     if(modoLocal){
       // Modo local: apaga só neste aparelho — não há nuvem para conferir.
-      ['sales','quotes','orders','cash_movements','cash_closings'].forEach(t=>dados[t]=[]);
+      TABELAS_MOVIMENTO.forEach(t=>dados[t]=[]);
       fila=fila.filter(f=>f.tabela==='items'||f.tabela==='clients');carrinho=[];
+      localStorage.setItem('papercopy_zerado_em',String(Date.now()));
       salvarLocal();fecharModal();renderTudo();
       alert('Movimento zerado NESTE APARELHO (modo local, sem nuvem). Catálogo e clientes foram preservados. O backup foi baixado.');
       return;
@@ -1897,31 +1953,61 @@ async function zerarBanco(btn){
     // enviar dados antigos no meio do zerar, os valores voltam.
     for(let i=0;i<75&&sincronizando;i++)await new Promise(r=>setTimeout(r,200));
     if(sincronizando)throw new Error('A sincronização ainda está rodando. Aguarde alguns segundos e tente de novo — nada foi apagado.');
-    const ordem=['sales','quotes','orders','cash_movements','cash_closings'];
-    for(const t of ordem){
-      const{error}=await sb.from(t).delete({count:'exact'}).not('id','is',null);
-      if(error)throw new Error('Falha ao apagar '+t+': '+(error.message||error));
+    const ordem=TABELAS_MOVIMENTO;
+    // Apaga registro por registro (ids lidos da própria nuvem, em lotes)
+    // e confere relendo: delete sem permissão (RLS) NÃO dá erro no
+    // Supabase — apaga 0 linhas em silêncio e a sincronização traz tudo
+    // de volta ao atualizar. Só comemora com zero em cada tabela.
+    let sobrou=[];
+    for(let tentativa=0;tentativa<2;tentativa++){
+      for(const t of ordem){
+        const{data:ids,error:erroIds}=await sb.from(t).select('id');
+        if(erroIds)throw new Error('Falha ao ler '+t+' na nuvem: '+(erroIds.message||erroIds));
+        const lista=(ids||[]).map(r=>r.id);
+        for(let i=0;i<lista.length;i+=100){
+          const{error}=await sb.from(t).delete().in('id',lista.slice(i,i+100));
+          if(error)throw new Error('Falha ao apagar '+t+': '+(error.message||error));
+        }
+        const{error:erroBulk}=await sb.from(t).delete().not('id','is',null);
+        if(erroBulk)throw new Error('Falha ao apagar '+t+': '+(erroBulk.message||erroBulk));
+      }
+      sobrou=[];
+      for(const t of ordem){
+        const{count,error}=await sb.from(t).select('id',{count:'exact',head:true});
+        if(error)throw new Error('Não consegui conferir '+t+' na nuvem: '+(error.message||error));
+        if(count>0)sobrou.push(t+' ('+count+')');
+      }
+      if(!sobrou.length)break;
+      await new Promise(r=>setTimeout(r,1000));
     }
-    // Conferência na nuvem: delete sem permissão (RLS) NÃO dá erro no
-    // Supabase — ele simplesmente apaga 0 linhas e a tela fingia que
-    // zerou; ao atualizar, a sincronização trazia tudo de volta.
-    // Por isso só comemora depois de reler e ver zero em cada tabela.
-    for(const t of ordem){
-      const{count,error}=await sb.from(t).select('id',{count:'exact',head:true});
-      if(error)throw new Error('Não consegui conferir '+t+' na nuvem: '+(error.message||error));
-      if(count>0)throw new Error('A nuvem ainda tem '+count+' registro(s) em "'+t+'": o apagar não foi aceito (permissão do banco). Nada foi zerado na tela para não fingir sucesso — confira as permissões (RLS) no Supabase.');
+    if(sobrou.length){
+      const erro=new Error('NÃO apagou: a nuvem ainda tem registro(s) em '+sobrou.join(', ')+'. O banco está recusando o apagar (permissão RLS sem DELETE). Nada foi zerado na tela para não fingir sucesso. Para liberar: abra o Supabase do projeto, menu SQL Editor, cole o comando abaixo, clique em Run e depois zere de novo aqui.');
+      erro.sql=SQL_PERMISSOES_ZERAR;
+      throw erro;
     }
     // Só agora, com a nuvem conferida vazia, as pendências de movimento
     // saem da fila — senão a próxima sincronização reenviaria o antigo,
     // e se o apagar falhasse, uma venda pendente não seria perdida.
     fila=fila.filter(f=>f.tabela==='items'||f.tabela==='clients');
-    ['sales','quotes','orders','cash_movements','cash_closings'].forEach(t=>dados[t]=[]);
+    TABELAS_MOVIMENTO.forEach(t=>dados[t]=[]);
     carrinho=[];
+    localStorage.setItem('papercopy_zerado_em',String(Date.now()));
+    try{window.__canalZerar&&window.__canalZerar.postMessage({tipo:'zerou',em:Date.now()});}catch(e){}
     salvarLocal();fecharModal();renderTudo();
     alert('Movimento zerado e CONFERIDO na nuvem: vendas, orçamentos, pedidos e caixa apagados. Catálogo e clientes foram preservados. O backup foi baixado neste aparelho.');
   }catch(e){
     console.error(e);
-    if(aviso)aviso.innerHTML='<div class="aviso erro">'+esc(e.message||e)+'</div>';
+    if(aviso){
+      aviso.innerHTML='<div class="aviso erro">'+esc(e.message||e)+'</div>'
+        +(e.sql?'<textarea id="zerar-sql" readonly rows="8" style="width:100%;margin-top:8px;font-family:monospace;font-size:12px">'+esc(e.sql)+'</textarea>'
+          +'<button type="button" class="cinza" id="zerar-copiar-sql" style="margin-top:6px">📋 Copiar comando SQL</button>':'');
+      const btnCopiar=$('#zerar-copiar-sql');
+      if(btnCopiar)btnCopiar.onclick=async()=>{
+        const ta=$('#zerar-sql');ta.select();
+        try{await navigator.clipboard.writeText(ta.value);}catch(err){document.execCommand('copy');}
+        btnCopiar.textContent='✓ Copiado — cole no SQL Editor do Supabase';
+      };
+    }
     btn.disabled=false;btn.textContent='Zerar movimento';
   }finally{
     zerandoBanco=false;
