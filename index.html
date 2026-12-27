@@ -47,17 +47,17 @@ main{max-width:1250px;margin:auto;padding:16px}
 header{grid-area:topo}
 main{grid-area:conteudo;max-width:none;margin:0;width:100%}
 /* Menus abaixados: marca da loja expandida no topo da barra lateral */
-nav{grid-area:menu;position:sticky;top:0;height:100dvh;flex-direction:column;flex-wrap:nowrap;gap:4px;max-width:none;margin:0;padding:28px 14px 16px;background:linear-gradient(180deg,#57148a 0%,#67179e 48%,#4a0f75 100%);overflow-y:auto}
-nav .marca-menu{display:block;text-align:center;padding:0 6px 20px;margin-bottom:14px;border-bottom:1px solid rgba(255,255,255,.15)}
-nav .marca-menu img{width:144px;height:144px;border-radius:50%;object-fit:cover;box-shadow:0 10px 24px rgba(0,0,0,.3);outline:4px solid rgba(255,255,255,.25)}
-nav .marca-menu .marca-nome{font-family:'Archivo','Segoe UI',system-ui,sans-serif;font-size:27px;font-weight:800;line-height:1;letter-spacing:.04em;color:#fff;margin-top:16px}
-nav .marca-menu .marca-print{font-family:'Archivo','Segoe UI',system-ui,sans-serif;font-size:19px;font-weight:800;line-height:1;letter-spacing:.46em;color:#ff8fbf;margin-top:6px;padding-left:.46em}
-nav .marca-menu .marca-sub{font-family:'Manrope','Segoe UI',system-ui,sans-serif;font-size:12.5px;font-weight:500;line-height:1.45;color:rgba(255,255,255,.75);margin:12px auto 0;max-width:200px}
-nav .menu-rotulo{font-family:'Manrope','Segoe UI',system-ui,sans-serif;font-size:10px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:rgba(255,255,255,.5);padding:2px 14px 8px}
-nav button{background:transparent;color:rgba(255,255,255,.88);text-align:left;width:100%;padding:12px 14px;border-radius:12px;font-size:15px}
+nav{grid-area:menu;position:sticky;top:0;height:100dvh;flex-direction:column;flex-wrap:nowrap;gap:2px;max-width:none;margin:0;padding:16px 12px 12px;background:linear-gradient(180deg,#57148a 0%,#67179e 48%,#4a0f75 100%);overflow:hidden}
+nav .marca-menu{display:block;text-align:center;padding:0 6px 12px;margin-bottom:10px;border-bottom:1px solid rgba(255,255,255,.15)}
+nav .marca-menu img{width:96px;height:96px;border-radius:50%;object-fit:cover;box-shadow:0 10px 24px rgba(0,0,0,.3);outline:4px solid rgba(255,255,255,.25)}
+nav .marca-menu .marca-nome{font-family:'Archivo','Segoe UI',system-ui,sans-serif;font-size:24px;font-weight:800;line-height:1;letter-spacing:.04em;color:#fff;margin-top:12px}
+nav .marca-menu .marca-print{font-family:'Archivo','Segoe UI',system-ui,sans-serif;font-size:17px;font-weight:800;line-height:1;letter-spacing:.46em;color:#ff8fbf;margin-top:4px;padding-left:.46em}
+nav .marca-menu .marca-sub{font-family:'Manrope','Segoe UI',system-ui,sans-serif;font-size:12px;font-weight:500;line-height:1.4;color:rgba(255,255,255,.75);margin:8px auto 0;max-width:200px}
+nav .menu-rotulo{font-family:'Manrope','Segoe UI',system-ui,sans-serif;font-size:10px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:rgba(255,255,255,.5);padding:2px 14px 6px}
+nav button{background:transparent;color:rgba(255,255,255,.88);text-align:left;width:100%;padding:10px 14px;border-radius:12px;font-size:14.5px}
 nav button:hover{background:rgba(255,255,255,.1);color:#fff}
 nav button.ativo{background:#fff;color:#57148a;box-shadow:0 4px 14px rgba(0,0,0,.22)}
-nav .versao{display:block;margin-top:auto;padding:18px 14px 2px;color:rgba(255,255,255,.7);font-size:11px;font-weight:500;line-height:1.55;font-family:'Manrope','Segoe UI',system-ui,sans-serif}
+nav .versao{display:block;margin-top:auto;padding:12px 14px 2px;color:rgba(255,255,255,.7);font-size:11px;font-weight:500;line-height:1.55;font-family:'Manrope','Segoe UI',system-ui,sans-serif}
 }
 @media(max-width:820px){nav .menu-rotulo{display:none}}
 .grade{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:820px){.grade{grid-template-columns:1fr}}
@@ -107,13 +107,6 @@ table{width:100%;border-collapse:collapse;font-size:.92rem}th,td{padding:8px 6px
 .pag-linha .trilho{height:8px;border-radius:999px;background:#f3ecf8;overflow:hidden;margin-top:5px}
 .pag-linha .preenche{height:100%;border-radius:999px;background:var(--roxo)}
 .pag-linha .preenche.rosa{background:var(--rosa)}
-.atalhos{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
-@media(min-width:700px){.atalhos{grid-template-columns:repeat(4,1fr)}}
-.atalho{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;text-align:left;color:var(--txt)}
-.atalho:hover{background:#faf5ff}
-.atalho b{display:block;font-family:'Manrope','Segoe UI',system-ui,sans-serif;font-size:.98rem;margin-top:8px}
-.atalho small{color:var(--mut);font-size:.8rem}
-.atalho .ico{font-size:1.25rem}
 .alerta-dash{display:block;width:100%;text-align:left;border-radius:16px;padding:13px 16px;margin-bottom:10px;font-size:.92rem}
 .alerta-dash.estoque{background:#fff3e0;color:#b45309}.alerta-dash.fiado{background:#fce4ec;color:#c2185b}
 .badge{display:inline-block;padding:2px 9px;border-radius:14px;font-size:.75rem;font-weight:800;background:#f3e8fd;color:var(--roxo)}
@@ -241,7 +234,7 @@ nav #btn-zerar-banco{color:#ffb3c2}
   <button data-aba="caixa">💰 Caixa</button>
   <button data-aba="relatorios">📈 Relatórios</button>
   <button type="button" id="btn-zerar-banco">🗑️ Zerar banco de dados</button>
-  <div class="versao">Atualização 27/12/2026 · 18h20<br>Zerar banco + Relatório empresarial por datas</div>
+  <div class="versao">Atualização 27/12/2026 · 18h25<br>Menu fixo sem rolagem · sem atalhos rápidos</div>
 </nav>
 <main>
   <section id="aba-dashboard"></section>
@@ -1170,10 +1163,6 @@ function renderDashboard(){
   const top=Object.entries(contTop).map(([nome,x])=>({nome,...x})).sort((a,b)=>b.v-a.v).slice(0,5);
   const maxTop=Math.max(1,...top.map(t=>t.v));
   const recentes=[...dados.sales].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))).slice(0,8);
-  const atalhos=[['pdv','🛒','Nova venda','Abrir o PDV (Caixa)'],['catalogo','📚','Catálogo','Preços, serviços e estoque'],
-    ['clientes','👥','Clientes','Cadastro e histórico'],['orcamentos','📋','Orçamentos','Propostas e cálculo'],
-    ['pedidos','🗂️','Pedidos','Painel de produção'],['vendas','🧾','Vendas','Histórico e fiado'],
-    ['caixa','💰','Caixa','Movimentações e fechamento'],['relatorios','📈','Relatórios','Períodos e rankings']];
   $('#aba-dashboard').innerHTML=`${bannerCaixa()}
   <section class="dash-hero">
     <p class="saudacao">${saudacao}! ${dataExtenso}</p>
@@ -1241,10 +1230,7 @@ function renderDashboard(){
         <div><b style="font-size:1.15rem;${estoqueBaixo.length?'color:var(--warn)':''}">${estoqueBaixo.length}</b><br><small style="color:var(--mut)">estoque baixo</small></div>
       </div>
     </section>
-  </div>
-  <section><h2 style="color:var(--roxo);font-size:1.15rem;margin-bottom:12px">Atalhos rápidos</h2>
-    <div class="atalhos">${atalhos.map(([aba,ico,titulo,sub])=>`<button type="button" class="atalho" data-ir="${aba}"><span class="ico">${ico}</span><b>${titulo}</b><small>${sub}</small></button>`).join('')}</div>
-  </section>`;
+  </div>`;
   $$('#aba-dashboard [data-ir]').forEach(b=>b.onclick=()=>{
     const alvo=document.querySelector(`#abas button[data-aba="${b.dataset.ir}"]`);
     if(alvo)alvo.click();
