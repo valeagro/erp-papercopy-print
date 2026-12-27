@@ -234,7 +234,7 @@ nav #btn-zerar-banco{color:#ffb3c2}
   <button data-aba="caixa">💰 Caixa</button>
   <button data-aba="relatorios">📈 Relatórios</button>
   <button type="button" id="btn-zerar-banco">🗑️ Zerar banco de dados</button>
-  <div class="versao">Atualização 27/12/2026 · 19h45<br>Zerar banco preserva catálogo e clientes</div>
+  <div class="versao">Atualização 27/12/2026 · 19h55<br>Zerar verificado no banco · preserva catálogo e clientes</div>
 </nav>
 <main>
   <section id="aba-dashboard"></section>
@@ -1041,7 +1041,7 @@ function excluir(tabela,id){dados[tabela]=dados[tabela].filter(r=>r.id!==id);enf
 const buscar=(tabela,id)=>dados[tabela].find(r=>r.id===id);
 
 /* ============ sincronização com a nuvem ============ */
-let sincronizando=false;
+let sincronizando=false, zerandoBanco=false;
 function atualizarStatus(){
   const el=$('#status-sync');if(!el)return;
   if(modoLocal){el.textContent='● Modo local (sem nuvem)';return;}
@@ -1051,6 +1051,7 @@ function atualizarStatus(){
 }
 async function sincronizar(manual=false){
   atualizarStatus();
+  if(zerandoBanco)return;
   if(modoLocal||!sb||!usuario||sincronizando||!navigator.onLine){if(manual&&!navigator.onLine)alert('Sem conexão agora. Suas alterações estão salvas neste aparelho e serão enviadas quando a internet voltar.');return;}
   sincronizando=true;
   try{
@@ -1862,6 +1863,7 @@ function abrirZerarBanco(){
     <p>O <b>catálogo</b> (${dados.items.length} item(ns), com o estoque atual) e os
     <b>clientes</b> (${dados.clients.length}) <b>ficam como estão</b>.</p>
     <p>Antes de apagar, um <b>backup em arquivo</b> é baixado automaticamente.</p>
+    <p>Feche o sistema nas <b>outras abas e aparelhos</b> antes de zerar, para nenhum deles reenviar os dados antigos. O zerar é <b>conferido na nuvem</b>: só termina quando a releitura confirmar que o movimento sumiu.</p>
     <button type="button" class="cinza" id="zerar-backup">⬇ Baixar backup agora</button>
     <label style="margin-top:14px">Para confirmar, digite ZERAR</label>
     <input id="zerar-confirmacao" placeholder="ZERAR" autocomplete="off" autocapitalize="characters">
@@ -1879,27 +1881,54 @@ async function zerarBanco(btn){
   const aviso=$('#zerar-aviso');
   btn.disabled=true;btn.textContent='Zerando…';
   baixarBackupBanco();
+  zerandoBanco=true;
   try{
-    if(!modoLocal&&sb&&usuario){
-      if(!navigator.onLine)throw new Error('Sem internet: conecte para zerar também a nuvem, senão os dados voltam na sincronização.');
-      const ordem=['sales','quotes','orders','cash_movements','cash_closings'];
-      for(const t of ordem){
-        const{error}=await sb.from(t).delete().not('id','is',null);
-        if(error)throw new Error('Falha ao apagar '+t+': '+(error.message||error));
-      }
+    if(modoLocal){
+      // Modo local: apaga só neste aparelho — não há nuvem para conferir.
+      ['sales','quotes','orders','cash_movements','cash_closings'].forEach(t=>dados[t]=[]);
+      fila=fila.filter(f=>f.tabela==='items'||f.tabela==='clients');carrinho=[];
+      salvarLocal();fecharModal();renderTudo();
+      alert('Movimento zerado NESTE APARELHO (modo local, sem nuvem). Catálogo e clientes foram preservados. O backup foi baixado.');
+      return;
     }
+    if(!sb||!usuario)throw new Error('Sessão da nuvem não encontrada: entre de novo e tente zerar outra vez. Nada foi apagado.');
+    if(!navigator.onLine)throw new Error('Sem internet: conecte para zerar também a nuvem, senão os dados voltam na sincronização.');
+    // Espera uma sincronização em andamento terminar: se ela baixar ou
+    // enviar dados antigos no meio do zerar, os valores voltam.
+    for(let i=0;i<75&&sincronizando;i++)await new Promise(r=>setTimeout(r,200));
+    if(sincronizando)throw new Error('A sincronização ainda está rodando. Aguarde alguns segundos e tente de novo — nada foi apagado.');
+    const ordem=['sales','quotes','orders','cash_movements','cash_closings'];
+    for(const t of ordem){
+      const{error}=await sb.from(t).delete({count:'exact'}).not('id','is',null);
+      if(error)throw new Error('Falha ao apagar '+t+': '+(error.message||error));
+    }
+    // Conferência na nuvem: delete sem permissão (RLS) NÃO dá erro no
+    // Supabase — ele simplesmente apaga 0 linhas e a tela fingia que
+    // zerou; ao atualizar, a sincronização trazia tudo de volta.
+    // Por isso só comemora depois de reler e ver zero em cada tabela.
+    for(const t of ordem){
+      const{count,error}=await sb.from(t).select('id',{count:'exact',head:true});
+      if(error)throw new Error('Não consegui conferir '+t+' na nuvem: '+(error.message||error));
+      if(count>0)throw new Error('A nuvem ainda tem '+count+' registro(s) em "'+t+'": o apagar não foi aceito (permissão do banco). Nada foi zerado na tela para não fingir sucesso — confira as permissões (RLS) no Supabase.');
+    }
+    // Só agora, com a nuvem conferida vazia, as pendências de movimento
+    // saem da fila — senão a próxima sincronização reenviaria o antigo,
+    // e se o apagar falhasse, uma venda pendente não seria perdida.
+    fila=fila.filter(f=>f.tabela==='items'||f.tabela==='clients');
     ['sales','quotes','orders','cash_movements','cash_closings'].forEach(t=>dados[t]=[]);
-    fila=fila.filter(f=>f.tabela==='items'||f.tabela==='clients');carrinho=[];
+    carrinho=[];
     salvarLocal();fecharModal();renderTudo();
-    alert('Movimento zerado: vendas, orçamentos, pedidos e caixa apagados. Catálogo e clientes foram preservados. O backup foi baixado neste aparelho.');
+    alert('Movimento zerado e CONFERIDO na nuvem: vendas, orçamentos, pedidos e caixa apagados. Catálogo e clientes foram preservados. O backup foi baixado neste aparelho.');
   }catch(e){
     console.error(e);
     if(aviso)aviso.innerHTML='<div class="aviso erro">'+esc(e.message||e)+'</div>';
     btn.disabled=false;btn.textContent='Zerar movimento';
+  }finally{
+    zerandoBanco=false;
+    // Relê a nuvem e mostra o estado real (zerado ou não).
     sincronizar();
   }
 }
-
 function exportarRelatorioCSV(de,ate){
   const r=resumoFinanceiro(de,ate),vs=r.vs;
   const linhas=[];
