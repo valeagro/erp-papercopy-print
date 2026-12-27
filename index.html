@@ -234,7 +234,7 @@ nav #btn-zerar-banco{color:#ffb3c2}
   <button data-aba="caixa">💰 Caixa</button>
   <button data-aba="relatorios">📈 Relatórios</button>
   <button type="button" id="btn-zerar-banco">🗑️ Zerar banco de dados</button>
-  <div class="versao">Atualização 27/12/2026 · 18h25<br>Menu fixo sem rolagem · sem atalhos rápidos</div>
+  <div class="versao">Atualização 27/12/2026 · 19h45<br>Zerar banco preserva catálogo e clientes</div>
 </nav>
 <main>
   <section id="aba-dashboard"></section>
@@ -1842,27 +1842,31 @@ function abrirDocumentoRelatorio(de,ate){
 }
 
 /* ===== zerar banco de dados =====
-   Apaga vendas, orçamentos, pedidos, clientes, catálogo, movimentações e
-   fechamentos (nuvem + aparelho), com backup JSON antes e confirmação
-   digitada. O catálogo pré-cadastrado não volta sozinho depois. */
+   Apaga vendas, orçamentos, pedidos, movimentações e fechamentos
+   (nuvem + aparelho), com backup JSON antes e confirmação digitada.
+   Catálogo (inclusive o estoque atual) e clientes ficam como estão
+   (pedido do Eliabe, 27/12/2026). */
 function baixarBackupBanco(){
   baixarArquivo('backup-papercopy-'+hojeStr()+'.json',
     JSON.stringify({exportado_em:new Date().toISOString(),dados},null,2),
     'application/json;charset=utf-8');
 }
 function abrirZerarBanco(){
-  const total=TABELAS.reduce((s,t)=>s+dados[t].length,0);
+  const total=dados.sales.length+dados.quotes.length+dados.orders.length
+    +dados.cash_movements.length+dados.cash_closings.length;
   abrirModal(`<h2>🗑️ Zerar banco de dados</h2>
-    <p>Isso apaga <b>tudo</b>: ${dados.sales.length} venda(s), ${dados.quotes.length} orçamento(s),
-    ${dados.orders.length} pedido(s), ${dados.clients.length} cliente(s), ${dados.items.length} item(ns) do catálogo,
-    ${dados.cash_movements.length} movimentação(ões) e ${dados.cash_closings.length} fechamento(s) de caixa
+    <p>Isso apaga o <b>movimento</b>: ${dados.sales.length} venda(s), ${dados.quotes.length} orçamento(s),
+    ${dados.orders.length} pedido(s), ${dados.cash_movements.length} movimentação(ões) e
+    ${dados.cash_closings.length} fechamento(s) de caixa
     — <b>${total} registro(s)</b> no total, na nuvem e neste aparelho. <b>Não tem desfazer.</b></p>
+    <p>O <b>catálogo</b> (${dados.items.length} item(ns), com o estoque atual) e os
+    <b>clientes</b> (${dados.clients.length}) <b>ficam como estão</b>.</p>
     <p>Antes de apagar, um <b>backup em arquivo</b> é baixado automaticamente.</p>
     <button type="button" class="cinza" id="zerar-backup">⬇ Baixar backup agora</button>
     <label style="margin-top:14px">Para confirmar, digite ZERAR</label>
     <input id="zerar-confirmacao" placeholder="ZERAR" autocomplete="off" autocapitalize="characters">
     <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
-      <button type="button" id="zerar-confirmar" class="vermelho" disabled style="opacity:.5">Zerar tudo</button>
+      <button type="button" id="zerar-confirmar" class="vermelho" disabled style="opacity:.5">Zerar movimento</button>
       <button type="button" class="cinza" onclick="fecharModal()">Cancelar</button>
     </div>
     <div id="zerar-aviso" style="margin-top:10px"></div>`);
@@ -1878,21 +1882,20 @@ async function zerarBanco(btn){
   try{
     if(!modoLocal&&sb&&usuario){
       if(!navigator.onLine)throw new Error('Sem internet: conecte para zerar também a nuvem, senão os dados voltam na sincronização.');
-      const ordem=['sales','quotes','orders','cash_movements','cash_closings','clients','items'];
+      const ordem=['sales','quotes','orders','cash_movements','cash_closings'];
       for(const t of ordem){
         const{error}=await sb.from(t).delete().not('id','is',null);
         if(error)throw new Error('Falha ao apagar '+t+': '+(error.message||error));
       }
     }
-    TABELAS.forEach(t=>dados[t]=[]);
-    fila=[];carrinho=[];
-    localStorage.setItem('papercopy_catalogo_zerado','1');
+    ['sales','quotes','orders','cash_movements','cash_closings'].forEach(t=>dados[t]=[]);
+    fila=fila.filter(f=>f.tabela==='items'||f.tabela==='clients');carrinho=[];
     salvarLocal();fecharModal();renderTudo();
-    alert('Banco de dados zerado. O sistema está vazio, pronto para começar do zero. O backup foi baixado neste aparelho.');
+    alert('Movimento zerado: vendas, orçamentos, pedidos e caixa apagados. Catálogo e clientes foram preservados. O backup foi baixado neste aparelho.');
   }catch(e){
     console.error(e);
     if(aviso)aviso.innerHTML='<div class="aviso erro">'+esc(e.message||e)+'</div>';
-    btn.disabled=false;btn.textContent='Zerar tudo';
+    btn.disabled=false;btn.textContent='Zerar movimento';
     sincronizar();
   }
 }
