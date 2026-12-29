@@ -234,7 +234,7 @@ nav #btn-zerar-banco{color:#ffb3c2}
   <button data-aba="caixa">💰 Caixa</button>
   <button data-aba="relatorios">📈 Relatórios</button>
   <button type="button" id="btn-zerar-banco">🗑️ Zerar banco de dados</button>
-  <div class="versao">Atualização 27/12/2026 · 20h15<br>Zerar apaga e confere na nuvem · preserva catálogo e clientes</div>
+  <div class="versao">Atualização 29/12/2026<br>Zerar confere na nuvem e bloqueia fila antiga · preserva catálogo e clientes</div>
 </nav>
 <main>
   <section id="aba-dashboard"></section>
@@ -1056,12 +1056,13 @@ function excluir(tabela,id){dados[tabela]=dados[tabela].filter(r=>r.id!==id);enf
 const buscar=(tabela,id)=>dados[tabela].find(r=>r.id===id);
 
 /* ============ sincronização com a nuvem ============ */
-let sincronizando=false, zerandoBanco=false;
+let sincronizando=false, zerandoBanco=false, ultimoErroSync=null;
 function atualizarStatus(){
   const el=$('#status-sync');if(!el)return;
   if(modoLocal){el.textContent='● Modo local (sem nuvem)';return;}
   if(!navigator.onLine)el.textContent=`● Offline — ${fila.length} pendência(s) salva(s) aqui`;
-  else if(fila.length)el.textContent=`● ${fila.length} pendência(s) para enviar`;
+  else if(fila.length)el.textContent=`● ${fila.length} pendência(s) para enviar${ultimoErroSync?' — último erro: '+ultimoErroSync:''}`;
+  else if(ultimoErroSync)el.textContent='● Erro ao falar com a nuvem: '+ultimoErroSync;
   else el.textContent='● Sincronizado com a nuvem ✓';
 }
 async function sincronizar(manual=false){
@@ -1071,6 +1072,20 @@ async function sincronizar(manual=false){
   descartarPendenciasAnterioresAoZerar();
   sincronizando=true;
   try{
+    // Marca de zerar gravada NA NUVEM: fila antiga de OUTRO aparelho
+    // (anterior ao zerar) é descartada aqui, senão ela ressuscita o
+    // movimento apagado. Se a tabela app_state ainda não existe no
+    // projeto, ignora e segue (rode o schema.sql para ativar).
+    try{
+      const{data:marca}=await sb.from('app_state').select('value').eq('key','zerado_em').maybeSingle();
+      const zeradoNuvem=+(marca&&marca.value)||0;
+      const zeradoLocal=+localStorage.getItem('papercopy_zerado_em')||0;
+      if(zeradoNuvem>zeradoLocal){
+        localStorage.setItem('papercopy_zerado_em',String(zeradoNuvem));
+        descartarPendenciasAnterioresAoZerar();
+      }
+    }catch(e){/* app_state ausente: sem marca na nuvem */}
+
     let semeou=false;
     for(;;){
       while(fila.length){
@@ -1092,9 +1107,9 @@ async function sincronizar(manual=false){
       if(!semeou&&semearCatalogoCompleto()>0){semeou=true;continue;}
       break;
     }
-    salvarLocal();renderTudo();
+    ultimoErroSync=null;salvarLocal();renderTudo();
     if(manual)alert('Banco de dados atualizado com sucesso! ✓');
-  }catch(e){console.error(e);if(manual)alert('Não foi possível sincronizar agora ('+(e.message||e)+'). Nada se perdeu: está tudo salvo neste aparelho.');}
+  }catch(e){console.error(e);ultimoErroSync=(e.message||String(e));if(manual)alert('Não foi possível sincronizar agora ('+(e.message||e)+'). Nada se perdeu: está tudo salvo neste aparelho, mas ainda NÃO está na nuvem.');}
   sincronizando=false;atualizarStatus();
 }
 /* Várias abas abertas guardam cópias antigas na memória: sem isto, uma
@@ -1905,6 +1920,7 @@ function abrirZerarBanco(){
     <b>clientes</b> (${dados.clients.length}) <b>ficam como estão</b>.</p>
     <p>Antes de apagar, um <b>backup em arquivo</b> é baixado automaticamente.</p>
     <p>Feche o sistema nas <b>outras abas e aparelhos</b> antes de zerar, para nenhum deles reenviar os dados antigos. O zerar é <b>conferido na nuvem</b>: só termina quando a releitura confirmar que o movimento sumiu.</p>
+    <p id="zerar-nuvem">${modoLocal?'⚠️ Você está em <b>modo local</b>: zerar aqui NÃO apaga a nuvem (Supabase). Entre com login para zerar a nuvem.':'Conferindo quantos registros existem na nuvem (Supabase)…'}</p>
     <button type="button" class="cinza" id="zerar-backup">⬇ Baixar backup agora</button>
     <label style="margin-top:14px">Para confirmar, digite ZERAR</label>
     <input id="zerar-confirmacao" placeholder="ZERAR" autocomplete="off" autocapitalize="characters">
@@ -1915,10 +1931,25 @@ function abrirZerarBanco(){
     <div id="zerar-aviso" style="margin-top:10px"></div>`);
   const inp=$('#zerar-confirmacao'),btn=$('#zerar-confirmar');
   $('#zerar-backup').onclick=baixarBackupBanco;
+  if(!modoLocal&&sb&&usuario)(async()=>{
+    try{
+      const partes=[];
+      for(const t of TABELAS_MOVIMENTO){
+        const{count,error}=await sb.from(t).select('id',{count:'exact',head:true});
+        if(error)throw error;partes.push(t+': '+(count||0));
+      }
+      const el=$('#zerar-nuvem');if(el)el.innerHTML='☁️ Na nuvem agora — '+partes.join(' · ')+'. É isso que o zerar apaga e confere.';
+    }catch(e){const el=$('#zerar-nuvem');if(el)el.innerHTML='⚠️ Não consegui ler a nuvem agora ('+esc(e.message||e)+'). Se os dados não estão chegando ao Supabase, o problema é sincronização/permissão — não zere até resolver.';}
+  })();
   inp.oninput=()=>{const ok=inp.value.trim().toUpperCase()==='ZERAR';btn.disabled=!ok;btn.style.opacity=ok?'1':'.5';};
   btn.onclick=()=>zerarBanco(btn);
 }
 const SQL_PERMISSOES_ZERAR=[
+  'create table if not exists public.app_state (key text primary key, value text, updated_at timestamptz not null default now());',
+  'alter table public.app_state enable row level security;',
+  "drop policy if exists \"equipe logada acessa tudo\" on public.app_state;",
+  "create policy \"equipe logada acessa tudo\" on public.app_state for all to authenticated using (true) with check (true);",
+  'grant select, insert, update, delete on public.items, public.clients, public.sales, public.quotes, public.orders, public.cash_movements, public.cash_closings, public.app_state to authenticated;',
   'alter table public.sales enable row level security;',
   'alter table public.quotes enable row level security;',
   'alter table public.orders enable row level security;',
@@ -1961,12 +1992,19 @@ async function zerarBanco(btn){
     let sobrou=[];
     for(let tentativa=0;tentativa<2;tentativa++){
       for(const t of ordem){
-        const{data:ids,error:erroIds}=await sb.from(t).select('id');
-        if(erroIds)throw new Error('Falha ao ler '+t+' na nuvem: '+(erroIds.message||erroIds));
-        const lista=(ids||[]).map(r=>r.id);
+        // ids em páginas (select sem range para em 1000 linhas)
+        let lista=[];
+        for(let de=0;;de+=1000){
+          const{data:ids,error:erroIds}=await sb.from(t).select('id').range(de,de+999);
+          if(erroIds)throw new Error('Falha ao ler '+t+' na nuvem: '+(erroIds.message||erroIds));
+          lista=lista.concat((ids||[]).map(r=>r.id));
+          if(!ids||ids.length<1000)break;
+        }
         for(let i=0;i<lista.length;i+=100){
-          const{error}=await sb.from(t).delete().in('id',lista.slice(i,i+100));
+          const{data:apagados,error}=await sb.from(t).delete().in('id',lista.slice(i,i+100)).select('id');
           if(error)throw new Error('Falha ao apagar '+t+': '+(error.message||error));
+          // delete recusado por RLS volta SEM erro e com 0 linhas:
+          if(lista.length&&(!apagados||!apagados.length))break;
         }
         const{error:erroBulk}=await sb.from(t).delete().not('id','is',null);
         if(erroBulk)throw new Error('Falha ao apagar '+t+': '+(erroBulk.message||erroBulk));
@@ -1991,10 +2029,19 @@ async function zerarBanco(btn){
     fila=fila.filter(f=>f.tabela==='items'||f.tabela==='clients');
     TABELAS_MOVIMENTO.forEach(t=>dados[t]=[]);
     carrinho=[];
-    localStorage.setItem('papercopy_zerado_em',String(Date.now()));
+    const zeradoEm=Date.now();
+    localStorage.setItem('papercopy_zerado_em',String(zeradoEm));
+    // Marca na nuvem: outro aparelho com fila antiga descarta o resíduo
+    // ao sincronizar, em vez de ressuscitar o movimento. Se app_state
+    // ainda não existe, avisa no fim (não desfaz o zerar já conferido).
+    let marcaOk=true;
+    try{
+      const{error:erroMarca}=await sb.from('app_state').upsert({key:'zerado_em',value:String(zeradoEm),updated_at:new Date().toISOString()});
+      if(erroMarca)marcaOk=false;
+    }catch(e){marcaOk=false;}
     try{window.__canalZerar&&window.__canalZerar.postMessage({tipo:'zerou',em:Date.now()});}catch(e){}
     salvarLocal();fecharModal();renderTudo();
-    alert('Movimento zerado e CONFERIDO na nuvem: vendas, orçamentos, pedidos e caixa apagados. Catálogo e clientes foram preservados. O backup foi baixado neste aparelho.');
+    alert('Movimento zerado e CONFERIDO na nuvem: vendas, orçamentos, pedidos e caixa apagados. Catálogo e clientes foram preservados. O backup foi baixado neste aparelho.'+(marcaOk?'':' ATENÇÃO: a marca anti-ressurreição não gravou (tabela app_state ausente) — rode o schema.sql atualizado no SQL Editor do Supabase e feche o sistema nos outros aparelhos antes de eles sincronizarem.'));
   }catch(e){
     console.error(e);
     if(aviso){
