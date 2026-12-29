@@ -202,6 +202,7 @@ nav #btn-zerar-banco{color:#ffb3c2}
       <button type="submit" class="rosa" id="btn-entrar">Entrar</button>
     </form>
     <div id="login-aviso"></div>
+    <button class="link" id="btn-esqueci" type="button">Esqueci minha senha</button>
     <button class="link" id="btn-trocar-config">Trocar configuração do banco de dados</button>
   </div>
 </section>
@@ -251,6 +252,7 @@ nav #btn-zerar-banco{color:#ffb3c2}
 
 <div id="modal-raiz"></div>
 <div id="area-relatorio-doc"></div>
+<script>window.__hashInicial=location.hash+location.search;</script>
 <script>
 /* Gerador de QR Code embutido (qrcodegen, licença MIT, Project Nayuki) */
 // src/third-party/qrcodegen/index.ts
@@ -2715,6 +2717,7 @@ async function iniciar(){
   sb=iniciarSupabase();
   if(!sb){$('#tela-config').classList.remove('oculto');return;}
   const{data}=await sb.auth.getSession();
+  if(/error/.test(window.__hashInicial||'')&&/recovery|invite|otp|access_denied/.test(window.__hashInicial||'')){$('#tela-login').classList.remove('oculto');$('#login-aviso').innerHTML='<div class="aviso erro">Este link expirou ou já foi usado. Peça um novo em Esqueci minha senha.</div>';history.replaceState(null,'',location.pathname);return;}
   if(/type=(invite|recovery)/.test(window.__hashInicial||'')&&data.session){
     usuario=data.session.user;
     $('#tela-login').classList.remove('oculto');
@@ -2741,6 +2744,7 @@ $('#form-login').onsubmit=async e=>{e.preventDefault();
   btn.disabled=false;btn.textContent='Entrar';
   if(error){$('#login-aviso').innerHTML=`<div class="aviso erro">Não foi possível entrar: ${esc(error.message)}. Confira e-mail e senha (o usuário é criado no painel do Supabase).</div>`;return;}
   usuario=data.user;mostrarApp();};
+const _be=$('#btn-esqueci');if(_be)_be.onclick=async()=>{if(!sb){alert('Modo local: sem senha.');return;}const email=($('#login-email')?.value||'').trim()||prompt('Seu e-mail de acesso:');if(!email)return;const{error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});$('#login-aviso').innerHTML=error?`<div class="aviso erro">${esc(error.message)}</div>`:'<div class="aviso">Se o e-mail estiver cadastrado, enviamos um link para redefinir a senha. Confira a caixa de entrada e o spam.</div>';};
 $('#btn-senha').onclick=async()=>{if(!sb){alert('Modo local: sem senha.');return;}const nova=prompt('Nova senha de acesso (mínimo 6 caracteres):');if(!nova)return;if(nova.length<6){alert('Senha muito curta.');return;}const{error}=await sb.auth.updateUser({password:nova});alert(error?('Erro: '+error.message):'Senha definida! Use ela no próximo login.');};
 $('#btn-sair').onclick=async()=>{
   if(fila.length&&!confirmar(`Há ${fila.length} alteração(ões) ainda não enviada(s) para a nuvem. Elas ficam salvas neste aparelho. Sair mesmo assim?`))return;
